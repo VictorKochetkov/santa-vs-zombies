@@ -21,7 +21,7 @@ const approachLanes = [0, -1, 1, -.55, .55];
 export type HitZone = { part: "body" | "head" } | { part: "shoulder" | "leg"; side: -1 | 1 };
 export const headFollowDelay = 4 / 60;
 export const stumbleDuration = .42;
-export type Zombie = Point & { waveMember?: number; gunAim?: number; push?: Point & { remaining: number }; ride?: ZombieRide; attack?: ZombieAttack; restingGroup?: string; soundTarget?: Point; runVelocity?: Point; previous?: Point & { facing: number }; kind: ZombieKind; id: number; health: number; maxHealth: number; speed: number; facing: number; flash: number; hitAngle?: number; hitElevation?: number; hitOffset?: number; hitZone?: HitZone; stumble?: { side: -1 | 1; remaining: number } };
+export type Zombie = Point & { spawnWave?: number; waveMember?: number; gunAim?: number; push?: Point & { remaining: number }; ride?: ZombieRide; attack?: ZombieAttack; restingGroup?: string; soundTarget?: Point; runVelocity?: Point; previous?: Point & { facing: number }; kind: ZombieKind; id: number; health: number; maxHealth: number; speed: number; facing: number; flash: number; hitAngle?: number; hitElevation?: number; hitOffset?: number; hitZone?: HitZone; stumble?: { side: -1 | 1; remaining: number } };
 function inStrikeArc(zombie: Zombie, target: Point, range: number) {
   const dx = target.x - zombie.x, dz = target.z - zombie.z;
   const distance = Math.hypot(dx, dz);
@@ -286,8 +286,11 @@ export class Defense {
   private makeZombie(p: Point, kind: ZombieKind, facing: number, pace: number): Zombie {
     const traits = zombieTraits[kind];
     const speed = traits.speed * pace;
-    const maxHealth = traits.health;
-    return { ...p, kind, id: ++this.serial, health: maxHealth, maxHealth,
+    const id = ++this.serial;
+    const profession = kind === "brute" ? zombieProfession(kind, zombieVariation(id, this.crowdSeed), this.wave) : undefined;
+    const bonus = profession === "swat" ? 6 : profession === "bearMascot" ? 4 : 0;
+    const maxHealth = traits.health + bonus;
+    return { ...p, kind, id, spawnWave: this.wave, health: maxHealth, maxHealth,
       speed: Math.max(traits.minSpeed, Math.min(traits.maxSpeed, speed)), facing, flash: 0 };
   }
 
@@ -553,7 +556,7 @@ export class Defense {
       if (victim.health === 0) {
         this.zombies.splice(this.zombies.indexOf(victim), 1);
         this.kills++;
-        const profession = !victim.ride && zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed));
+        const profession = !victim.ride && zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed), victim.spawnWave);
         let drops: Set<Point> | undefined;
         if (profession === "doctor") drops = this.droppedMedkits;
         const ammoType = zombieGun(profession || undefined,victim.id,this.crowdSeed);
@@ -609,7 +612,7 @@ export class Defense {
   private rangedAttack(z: Zombie, target: Defense, team: Defense[], dt: number) {
     let gun = this.gunTimers.get(z);
     if (gun === undefined) {
-      const role = zombieProfession(z.kind,zombieVariation(z.id,this.crowdSeed));
+      const role = zombieProfession(z.kind,zombieVariation(z.id,this.crowdSeed), z.spawnWave);
       const weapon = zombieGun(role,z.id,this.crowdSeed);
       gun = weapon ? {weapon,remaining:0,wait:.35 + 2.4*this.random()} : null;
       this.gunTimers.set(z,gun);
@@ -807,7 +810,7 @@ export class Defense {
       if (!z.attack) {
         const d = Math.hypot(nearest.player.x-z.x, nearest.player.z-z.z);
         if (!nearest.health || d > attacks.hockey.startRange) continue;
-        const hockey = z.kind === "brute" && zombieProfession(z.kind, zombieVariation(z.id, this.crowdSeed)) === "hockeyPlayer";
+        const hockey = z.kind === "brute" && zombieProfession(z.kind, zombieVariation(z.id, this.crowdSeed), z.spawnWave) === "hockeyPlayer";
         const style = (z.ride === "cyclist" || z.ride === "skater") ? "cyclePass" : hockey ? "hockey" : z.kind;
         if (inStrikeArc(z, nearest.player, attacks[style].startRange)) z.attack = { style, age: 0 };
         continue;

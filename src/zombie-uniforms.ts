@@ -410,40 +410,88 @@ const clown: Uniform = {
   },
 };
 
-const honey = "#cf8947", biscuit = "#ffdc93", cocoa = "#4a3339";
+const polarFur = "#e7e8da", cream = "#fff7dc", cocoa = "#4a3339";
 const bearMascot: Uniform = {
-  sleeveColor: honey, trousers: honey,
+  sleeveColor: polarFur, trousers: polarFur,
   jacket(mesh) {
-    puff(mesh,0,.146,-.012,.253,.393,.186,honey);
-    puff(mesh,0,.13,.125,.164,.245,.068,biscuit);
-    puff(mesh,0,-.076,-.182,.082,.084,.084,honey);
-    for (const side of [-1,1]) {
-      mesh.panel(side*.082,[[.342,.052,.022,.126],[.392,.069,.029,.134],[.431,.055,.022,.121]],
-        null,turquoise,cloth,{boxiness:.58});
-    }
-    puff(mesh,0,.388,.152,.036,.035,.029,turquoise);
+    puff(mesh,0,.146,-.012,.253,.393,.186,polarFur);
+    puff(mesh,0,.13,.125,.164,.245,.068,cream);
+    puff(mesh,0,-.076,-.182,.082,.084,.084,polarFur);
+    mesh.panel(0,[[.345,.214,.164],[.398,.209,.162],[.445,.171,.132]],null,"#247ab7",fleece);
+    mesh.panel(-.107,[[.058,.044,.017,.19],[.24,.046,.017,.183],[.393,.045,.02,.15]],
+      null,"#247ab7",fleece,{boxiness:.4,frayedHem:.022});
   },
   headwear(mesh) {
-    puff(mesh,0,.094,-.003,.231,.222,.197,honey);
+    puff(mesh,0,.094,-.003,.231,.222,.197,polarFur);
     for (const side of [-1,1]) {
       const y = side<0 ? .244 : .283;
-      puff(mesh,side*.18,y,-.021,.096,.088,.064,honey);
+      puff(mesh,side*.18,y,-.021,.096,.088,.064,polarFur);
       puff(mesh,side*.184,y,.026,.058,.053,.023,cocoa);
       puff(mesh,side*.080,.146,.171,.03,.037,.018,cocoa);
-      puff(mesh,side*.045,.025,.166,.074,.063,.066,biscuit);
+      puff(mesh,side*.045,.025,.166,.074,.063,.066,cream);
     }
     // A split ear exposes the wadding and makes the costume legible from above.
     puff(mesh,-.229,.295,-.008,.037,.036,.035,linen);
-    puff(mesh,-.245,.309,.002,.023,.024,.021,biscuit);
+    puff(mesh,-.245,.309,.002,.023,.024,.021,cream);
     puff(mesh,0,.065,.222,.046,.032,.029,cocoa);
   },
   sleeve(mesh) {
-    puff(mesh,0,-.112,-.004,.095,.162,.091,honey);
+    puff(mesh,0,-.112,-.004,.095,.162,.091,polarFur);
   },
   forearm(mesh) {
-    puff(mesh,0,-.129,0,.073,.154,.075,honey);
-    puff(mesh,0,-.286,.021,.088,.103,.08,honey);
-    puff(mesh,0,-.293,.085,.046,.049,.023,biscuit);
+    puff(mesh,0,-.129,0,.073,.154,.075,polarFur);
+    puff(mesh,0,-.286,.021,.088,.103,.08,polarFur);
+    puff(mesh,0,-.293,.085,.046,.049,.023,cream);
+  },
+};
+
+const swat: Uniform = {
+  sleeveColor: "#34424e", trousers: "#293540",
+  jacket(mesh) {
+    jacket(mesh,"#354450",-.16);
+    mesh.panel(0,[[.01,.185,.15],[.07,.202,.169],[.32,.22,.172],[.407,.204,.155]],
+      null,"#222c35",cloth,{boxiness:.62});
+    for (const y of [.09,.17,.25]) mesh.panel(0,[[y,.19,.175],[y+.044,.205,.181]],
+      null,"#445462",plain,{boxiness:.55});
+    mesh.panel(0,[[.326,.083,.012,.17],[.36,.083,.012,.17]],null,"#bac4bd",cloth,{boxiness:.34});
+  },
+  headwear(mesh) {
+    mesh.panel(0,[[.014,.147,.147],[.07,.16,.162],[.169,.151,.152],[.221,.11,.115],[.243,.056,.067]],
+      null,"#273440",plain,{sides:22});
+    mesh.panel(0,[[-.055,.128,.16,.026],[.036,.153,.177,.024],[.13,.149,.174,.015]],
+      null,"#7193a0",plain,{start:-1.23,span:2.46,sides:14});
+    mesh.panel(0,[[.111,.153,.184,.01],[.139,.155,.181,.009]],null,"#182833",plain);
+  },
+  sleeve(mesh) { puff(mesh,0,-.045,0,.101,.10,.102,"#465765"); },
+  forearm(mesh) {
+    mesh.panel(0,[[-.36,.043,.05,.034],[-.30,.063,.065,.028],[-.23,.061,.063,.012],
+      [-.12,.071,.074,.005],[-.027,.058,.062]],null,"#303d48",cloth);
+    puff(mesh,0,-.145,.052,.061,.092,.032,"#4f5c64");
+  },
+  shin(mesh) { puff(mesh,0,-.055,.066,.081,.099,.037,"#42525e"); },
+};
+
+const welder: Uniform = {
+  sleeveColor: "#bc7043", trousers: "#505852",
+  jacket(mesh) {
+    jacket(mesh,"#b46d43",-.18);
+    mesh.panel(0,[[-.27,.183,.043,.115],[-.11,.195,.04,.123],[.13,.173,.038,.129],
+      [.32,.128,.027,.141],[.399,.103,.025,.134]],null,"#794930",cloth,{boxiness:.53,frayedHem:.012});
+    for (const side of [-1,1]) mesh.panel(side*.092,[[.32,.021,.022,.15],[.438,.023,.032,.105],[.472,.023,.068,.017]],
+      null,"#533a31",cloth);
+  },
+  headwear(mesh) {
+    mesh.panel(0,[[.093,.131,.132],[.16,.135,.14],[.217,.1,.104],[.232,.057,.061]],null,"#c2804c",cloth);
+    mesh.panel(0,[[-.12,.071,.025,.118],[-.061,.122,.046,.131],[.118,.143,.05,.12],[.196,.128,.044,.096]],
+      null,"#353c38",plain,{boxiness:.36});
+    mesh.panel(0,[[.044,.098,.014,.17],[.14,.103,.014,.167]],null,"#a39572",plain,{boxiness:.3});
+    mesh.panel(0,[[.06,.08,.012,.187],[.122,.081,.012,.184]],null,"#275452",plain,{boxiness:.3});
+    for (const side of [-1,1]) puff(mesh,side*.138,.108,.042,.022,.024,.024,brass);
+  },
+  sleeve(mesh) { mesh.panel(0,[[-.25,.072,.077],[-.19,.079,.084]],null,"#82563a",cloth); },
+  forearm(mesh) {
+    mesh.panel(0,[[-.359,.044,.053,.039],[-.313,.063,.071,.026],[-.22,.065,.07,.009],[-.124,.077,.081]],
+      null,"#dbad62",cloth,{boxiness:.68});
   },
 };
 
@@ -474,5 +522,5 @@ function racingSuit(cyclist: boolean, skater = false): Uniform {
   };
 }
 
-export const uniforms = { skater: racingSuit(false,true), skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, chef, soldier, police, doctor, firefighter, hockeyPlayer };
+export const uniforms = { skater: racingSuit(false,true), skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, welder, swat, chef, soldier, police, doctor, firefighter, hockeyPlayer };
 export type { Uniform };

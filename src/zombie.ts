@@ -9,7 +9,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { createRagdoll } from "./ragdoll";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { builder, courier, groundskeeper, uniforms, type Uniform } from "./zombie-uniforms";
@@ -128,11 +128,18 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     });
     return { thigh, shin };
   }
-  function makeKit(uniform: Uniform, build: typeof coats[number], headStyle: number) {
+  function makeKit(uniform: Uniform, build: typeof coats[number], headStyle: number, legWidth = 1) {
+    const trousers = makeTrousers(uniform.trousers, uniform.shin);
+    if (legWidth !== 1) {
+      // Widen the meshes without scaling the animated joint chain.
+      const scale = Matrix.Scaling(legWidth, 1, 1 + (legWidth - 1) * .45);
+      trousers.thigh.bakeTransformIntoVertices(scale);
+      trousers.shin.bakeTransformIntoVertices(scale);
+    }
     return {
       hockeyStick: uniform.hockeyStick,
       look: makeOutfit(build, uniform, headStyle),
-      trousers: makeTrousers(uniform.trousers, uniform.shin),
+      trousers, legWidth,
       boot: uniform.boot && template("costume shoe", uniform.boot),
       forearm: uniform.forearm && template("padded glove and sleeve", uniform.forearm),
     };
@@ -163,7 +170,9 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
   const kits = {
     skater: makeKit(uniforms.skater,hood,1),
     skier: makeKit(uniforms.skier,hood,0), cyclist: makeKit(uniforms.cyclist,hood,1),
-    clown: makeKit(uniforms.clown, overcoat, 0), bearMascot: makeKit(uniforms.bearMascot, quilted, 2),
+    welder: makeKit(uniforms.welder, {...overcoat, height: quilted.height, width: quilted.width}, 1),
+    swat: makeKit(uniforms.swat, quilted, 2, 1.38),
+    clown: makeKit(uniforms.clown, overcoat, 0), bearMascot: makeKit(uniforms.bearMascot, quilted, 2, 1.5),
     chef: makeKit(uniforms.chef, hood, 0), soldier: makeKit(uniforms.soldier, hood, 0),
     police: makeKit(uniforms.police, overcoat, 1), doctor: makeKit(uniforms.doctor, overcoat, 1),
     firefighter: makeKit(uniforms.firefighter, quilted, 2), hockeyPlayer: makeKit(uniforms.hockeyPlayer, quilted, 2),
@@ -221,7 +230,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const variant = Math.abs(zombie.id);
     const choices = civilians[zombie.kind];
     const individual = zombieVariation(zombie.id, crowdSeed);
-    const profession = zombie.ride ?? zombieProfession(zombie.kind, individual);
+    const profession = zombie.ride ?? zombieProfession(zombie.kind, individual, zombie.spawnWave);
     const kit = profession && kits[profession];
     const look = kit?.look ?? choices[individual.jacket];
     const headMesh = kit?.look.head ?? choices[individual.head].head;
@@ -236,6 +245,9 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     // Keep knee and ankle articulations in a uniformly scaled space. Widening a
     // rotated femur's parent also changes its length as the leg swings sideways.
     const buildWidth = widthScale / heightScale;
+    const legWidth = kit?.legWidth ?? 1;
+    const stanceScale = 1 + (legWidth - 1) * .45;
+    const hipOffset = .097 * stanceScale;
     const upperBody = new TransformNode("zombie upper body",scene);
     upperBody.parent = root;
     upperBody.scaling.x = buildWidth;
@@ -252,9 +264,10 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const torso = attach(look.jacket,upperBody,0,.864,0);
     const head = attach(headMesh,torso,0,.603,.054);
     const limbs = ([-1,1] as const).map(side => {
-      const hip = attach(thigh,root,side*.097*buildWidth,.836,0);
+      const hip = attach(thigh,root,side*hipOffset*buildWidth,.836,0);
       const knee = attach(shin,hip,0,-.394,0);
       const ankle = attach(kit?.boot ?? boot,knee,0,-.356,0);
+      ankle.scaling.x = 1 + (legWidth - 1) * .7;
       for (const joint of [hip,knee,ankle]) joint.rotationQuaternion = Quaternion.Identity();
       const reaching = !look.shovel && kit !== kits.police && zombie.kind === "walker" && side === individual.side;
       const shoulder = attach(look.sleeve,torso,side*(heavy ? .211 : .193),.421,-.005);
@@ -285,7 +298,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const drag = zombie.kind === "walker" ? Number(individual.side > 0) : undefined;
     const gait = createGait(undefined,{
       legLength:.75*heightScale,
-      halfWidth:(heavy ? .136 : .097)*widthScale*individual.stanceWidth,
+      halfWidth:(heavy ? .136 : .097)*widthScale*individual.stanceWidth*stanceScale,
       strideScale:build.stride*heightScale*(running ? .85 + .15*individual.stride : individual.stride),
       liftScale:running ? .26 + .09 * (individual.lift - 1) : build.lift*individual.lift, stepOffset:individual.stepOffset*(running ? .35 : 1),
       phase:individual.phase, dragFoot:drag, walkStance:heavy ? .65 : undefined, runStance:.27,
@@ -511,7 +524,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
             (soleY-ground+foot.lift*(1-catchStep))/heightScale + .082*Math.cos(pitch),
             (dx*sin+dz*cos)/heightScale);
           Quaternion.RotationYawPitchRollToRef(foot.heading-heading,pitch,0,limb.sole);
-          limb.hip.position.x = (limb.side * .097 + shiftX) * buildWidth;
+          limb.hip.position.x = (limb.side * hipOffset + shiftX) * buildWidth;
           limb.hip.position.z = shiftZ;
           const span = (limb.target.x-limb.hip.position.x)**2 + (limb.target.z-shiftZ)**2;
           const ceiling = limb.target.y + Math.sqrt(Math.max(0, (.75 * legExtension) ** 2 - span));

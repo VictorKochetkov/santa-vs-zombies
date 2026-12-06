@@ -495,12 +495,13 @@ test("armed zombies telegraph infrequent shots that can miss or hit cover", () =
     const match = new Defense(p => !cover || Math.abs(p.z-3)>.32, () => roll, () => false);
     match.start();
     match.crowdSeed = 21;
-    const kind = role === "police" ? "walker" : "runner";
+    const kind = role === "swat" ? "brute" : role === "police" ? "walker" : "runner";
+    const spawnWave = role === "swat" ? 9 : 1;
     let id = 1;
-    while (id < 1000 && (zombieProfession(kind,zombieVariation(id,21)) !== role ||
+    while (id < 1000 && (zombieProfession(kind,zombieVariation(id,21),spawnWave) !== role ||
       zombieGun(role,id,21) !== weapon)) id++;
     assert.ok(id < 1000);
-    const zombie = {id,kind,x:0,z:6,health:3,maxHealth:3,speed:0,facing:Math.PI,flash:0};
+    const zombie = {id,kind,spawnWave,x:0,z:6,health:3,maxHealth:3,speed:0,facing:Math.PI,flash:0};
     match.zombies = [zombie];
     let aimingFrames = 0;
     const frames = [];
@@ -527,6 +528,8 @@ test("armed zombies telegraph infrequent shots that can miss or hit cover", () =
   assert.equal(simulate("soldier","ak",.22,false,2),96);
   assert.equal(simulate("soldier","ak",.08,false,3),96);
   assert.equal(simulate("soldier","pistol",.5,true),96);
+  assert.equal(simulate("swat","ak",.5,false),72);
+  assert.equal(simulate("swat","ak",.22,true,2),96);
 });
 
 test("Santa keeps his running speed after sustained movement", () => {
