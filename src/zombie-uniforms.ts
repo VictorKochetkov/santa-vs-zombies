@@ -100,31 +100,6 @@ export function groundskeeper(variant: number): Uniform {
   };
 }
 
-export const winterCoat: Uniform = {
-  sleeveColor: "#476780", trousers: "#48505a",
-  jacket(mesh) {
-    jacket(mesh,"#476780",-.18,true);
-    // Overlapping padded sections widen the silhouette toward the shoulders.
-    for (const [y,width] of [[-.16,.216],[0,.209],[.16,.217],[.31,.238]]) {
-      mesh.panel(0,[[y,width-.015,.145,-.014],[y+.034,width,.17,-.014],
-        [y+.101,width+.006,.173,-.014],[y+.148,width-.009,.151,-.014]],null,"#476780",cloth);
-    }
-    mesh.panel(0,[[.419,.195,.13,-.044],[.458,.202,.149,-.048],[.525,.153,.127,-.05],
-      [.554,.116,.099,-.044]],null,"#cbc0a6",fleece);
-  },
-  headwear() {},
-  sleeve(mesh) {
-    mesh.panel(0,[[-.292,.073,.075],[-.244,.086,.088],[-.165,.081,.082],
-      [-.095,.099,.098],[-.028,.105,.106],[.035,.086,.091]],null,"#476780",cloth);
-  },
-  forearm(mesh) {
-    mesh.panel(0,[[-.35,.042,.046,.033],[-.315,.059,.054,.025],[-.247,.05,.052,.013]],
-      null,"#343c42",cloth);
-    mesh.panel(0,[[-.259,.052,.055,.012],[-.228,.069,.069,.008],[-.148,.075,.078],
-      [-.11,.07,.07],[-.047,.082,.084],[.025,.074,.076]],null,"#476780",cloth);
-  },
-};
-
 export function builder(variant: number): Uniform {
   const vest = ["#f37b32","#e99a34","#ed6937"][variant];
   const denim = ["#41566b","#465968","#525e66"][variant], tape = "#e8ecd1";
