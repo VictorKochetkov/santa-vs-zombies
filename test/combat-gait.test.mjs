@@ -119,3 +119,40 @@ test("Santa's boots stay in separate lanes during sustained side runs in either 
     }
   }
 });
+
+test("Santa brakes on the outside boot and steps clear when reversing a lateral run", () => {
+  for (const fps of [30, 60, 120]) {
+    const dt = 1 / fps;
+    for (const side of [-1, 1]) {
+      for (const offset of [0, .08, .17, .24, .33, .42]) {
+        const gait = createGait(undefined, { legLength:.82, halfWidth:.129, strideScale:.87, lateralSteps:true, runStance:.35 });
+        const point = {x:0, z:0};
+        const reversal = Math.round((1.1 + offset) * fps);
+        let speed = 0, heading = 0, peakLoad = 0, held = 0;
+        let anchor;
+        for (let frame = 0; frame < reversal + fps; frame++) {
+          const wish = frame < reversal ? side : -side;
+          speed += Math.max(-20 * dt, Math.min(20 * dt, wish * 3.65 - speed));
+          point.x += speed * dt;
+          const target = 1.04 * Math.sign(speed) * (.72 + .28 * Math.min(1, Math.abs(speed) / 2.2));
+          heading += Math.max(-9 * dt, Math.min(9 * dt, (target - heading) * (1 - Math.exp(-15 * dt))));
+          const feet = gait.update(point, heading, dt, true, false, 0, 0, {x:wish, z:0});
+          if (frame < reversal) continue;
+          const load = side * gait.cutLoad;
+          if (load > .15) {
+            const boot = feet[side < 0 ? 0 : 1];
+            assert.ok(boot.planted);
+            anchor ??= {x:boot.x, z:boot.z};
+            assert.equal(boot.x, anchor.x);
+            assert.equal(boot.z, anchor.z);
+            held += dt;
+          }
+          peakLoad = Math.max(peakLoad, load);
+          const gap = (feet[1].x - feet[0].x) * Math.cos(heading) - (feet[1].z - feet[0].z) * Math.sin(heading);
+          assert.ok(gap > .07);
+        }
+        assert.ok(peakLoad > .85 && held >= .06);
+      }
+    }
+  }
+});

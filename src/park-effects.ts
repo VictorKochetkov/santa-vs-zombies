@@ -13,7 +13,11 @@ export type RunningCar=ParkedCar & {litMask:number};
 export const visibleCars = 12;
 const spritesPerCar = 7;
 
-export function createParkEffects(scene: Scene) {
+import { SnowmanDamage, snowmanKey } from "./snowman-damage";
+
+export function createParkEffects(scene: Scene, snowmen: SnowmanDamage) {
+  const figures=new Map<string,()=>void>();
+  snowmen.changed=key=>figures.get(key)?.();
   const damage=new CarDamage();
   const refreshCars=new Map<string,()=>void>(), dirty=new Set<string>();
   damage.changed=key=>dirty.add(key);
@@ -81,6 +85,15 @@ export function createParkEffects(scene: Scene) {
   }
   return {
     runningCars, damage,
+    trackSnowman(p:Point, intact:Mesh, debris:Mesh) {
+      const key=snowmanKey(p);
+      const refresh=()=>{
+        const broken=snowmen.broken.has(key);
+        intact.setEnabled(!broken); debris.setEnabled(broken);
+      };
+      figures.set(key,refresh); refresh();
+      intact.onDisposeObservable.addOnce(()=>figures.delete(key));
+    },
     trackCar(key:Point,refresh:()=>void,root:TransformNode) {
       const id=carKey(key);
       refreshCars.set(id,refresh);

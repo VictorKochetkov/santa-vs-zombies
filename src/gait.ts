@@ -60,6 +60,75 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
   let flightProgress = 0;
   let flightRise = 0;
 
+  let lastStrafe: Point | undefined;
+  let doubleSupport = 0;
+  let previousStance = profile.walkStance ?? walkStance;
+  let cutLoad = 0;
+  let cut: {
+    outer: number; time: number; duration: number; plantTime: number; startPhase: number;
+    start: Foot[]; goals: Point[]; exit: Point; heading: number;
+  } | undefined;
+
+  function turnStep(point: Point, angle: number, dt: number) {
+    const turn = cut!;
+    turn.time = Math.min(turn.duration, turn.time + dt);
+    const pushTime = Math.max(0, (turn.time - turn.plantTime) / (turn.duration - turn.plantTime));
+    const sin = Math.sin(turn.heading), cos = Math.cos(turn.heading);
+    const outerSign = turn.outer === 0 ? -1 : 1;
+    const endPhase = turn.outer === 0 ? .5 : 0;
+    const phaseTravel = (endPhase - turn.startPhase + 1.5) % 1 - .5;
+    const t = turn.time / turn.duration;
+    phase = (1 + turn.startPhase + phaseTravel * t * t * (3 - 2 * t)) % 1;
+    for (let i = 0; i < feet.length; i++) {
+      const foot = feet[i], start = turn.start[i], goal = turn.goals[i];
+      const outside = i === turn.outer;
+      // Keep the existing support until the braking boot touches down. An airborne
+      // boot starts from its actual position and height, even in a two-foot flight.
+      const delay = !outside && start.planted ? turn.plantTime : 0;
+      const duration = outside ? turn.plantTime : turn.duration - delay;
+      const progress = duration > 0 ? Math.max(0, Math.min(1, (turn.time - delay) / duration)) : 1;
+      if (!outside && turn.time < turn.duration * .8) {
+        const lane = -outerSign * (width + legLength * .23);
+        const lead = legLength * .29;
+        goal.x = point.x + cos * lane + turn.exit.x * lead;
+        goal.z = point.z - sin * lane + turn.exit.z * lead;
+      }
+      const smooth = progress * progress * (3 - 2 * progress);
+      const landed = (outside && start.planted) || progress >= 1;
+      const contact = landed || (start.planted && progress === 0);
+      if (!foot.planted && landed) onFootfall?.({ x:goal.x, z:goal.z, angle:foot.heading, running:runBlend });
+      foot.x = start.x + (goal.x - start.x) * smooth;
+      foot.z = start.z + (goal.z - start.z) * smooth;
+      foot.lift = start.lift * (1 - smooth) + (outside ? 0 : .075) * Math.sin(Math.PI * progress) ** 2;
+      if (landed) foot.lift = 0;
+      foot.swing = contact ? 0 : progress;
+      foot.planted = contact;
+      foot.stanceProgress = outside ? pushTime : 0;
+      if (!contact) foot.heading += Math.atan2(Math.sin(angle-foot.heading), Math.cos(angle-foot.heading)) * (1 - Math.exp(-dt*20));
+      const push = Math.max(0, (pushTime - .45) / .55);
+      foot.pitch = outside ? start.pitch * (1 - Math.min(1,turn.time * 16)) + .40 * push * push : start.pitch * (1 - smooth);
+    }
+    // Clear the support boot on the way through. Steer only the boot in flight.
+    const free = feet[1 - turn.outer].planted ? turn.outer : 1 - turn.outer;
+    const foot = feet[free];
+    if (!foot.planted) {
+      const rightX = Math.cos(angle), rightZ = -Math.sin(angle);
+      const gap = (feet[1].x - feet[0].x) * rightX + (feet[1].z - feet[0].z) * rightZ;
+      const clearance = Math.max(0, width * 1.55 - gap) * (free === 0 ? -1 : 1);
+      foot.x += rightX * clearance;
+      foot.z += rightZ * clearance;
+    }
+    cutLoad = outerSign * Math.sin(Math.PI * pushTime) ** 2;
+    if (turn.time >= turn.duration) {
+      // The new lead boot has landed. Start in double support so the pushing
+      // boot can roll off before the regular flight phase resumes.
+      phase = endPhase;
+      doubleSupport = 1;
+      previousStance = .62;
+      cut = undefined;
+    }
+  }
+
   let recovery: { index: number; time: number; lift: number; pitch: number; heading: number } | undefined;
 
   function finishStride(point: Point, angle: number, delta: number, immediate: boolean) {
@@ -115,6 +184,7 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
   return {
     get movement() { return movement; },
     get phase() { return phase; },
+    get cutLoad() { return cutLoad; },
     get supportSide() { return support; },
     // The flight arc starts at the last supported pose and finishes at landing height.
     airborneHeight(takeoff: number, landing: number, length: number) {
@@ -122,7 +192,7 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
     },
     get runBlend() { return runBlend; },
 
-    update(point: Point, angle: number, delta: number, runRequested: boolean, resting: boolean, grade = 0): readonly Foot[] {
+    update(point: Point, angle: number, delta: number, runRequested: boolean, resting: boolean, grade = 0, aim = angle, intent?: Point): readonly Foot[] {
       const dx = previous ? point.x - previous.x : 0;
       const dz = previous ? point.z - previous.z : 0;
       const distance = Math.hypot(dx, dz);
@@ -140,7 +210,14 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       const walkCycle = (1.05 + 0.24 * Math.min(1, speed / 1.45)) * (1 - 0.40 * Math.abs(slope));
       const runCycle = 1.62 + 0.52 * Math.max(0, Math.min(1, (speed - 2.4) / 1.2));
       const standingFraction = profile.walkStance ?? walkStance;
-      const stance = standingFraction + ((profile.runStance ?? runStance) - standingFraction) * runBlend;
+      doubleSupport = Math.max(0, doubleSupport - distance / (legLength * .72));
+      const regularStance = standingFraction + ((profile.runStance ?? runStance) - standingFraction) * runBlend;
+      const desiredStance = regularStance + (.62 - regularStance) * doubleSupport;
+      // Under braking a lengthening stance must not overtake a boot that has
+      // already lifted and interpret its distant swing target as a touchdown.
+      const stance = profile.lateralSteps && moving
+        ? Math.min(desiredStance, previousStance + distance / 2.5) : desiredStance;
+      previousStance = stance;
       // A planted boot travels half the stance arc on either side of the hip.
       // Allow for its brief lag at lift-off and for the offset of a limping foot.
       const limpOffset = profile.dragFoot === undefined ? 0 : legLength * .10;
@@ -153,10 +230,41 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       const cos = Math.cos(angle);
       const across = profile.lateralSteps && moving ? Math.abs((dx * cos - dz * sin) / distance) : 0;
       const preferredCycle = (walkCycle + (runCycle - walkCycle) * runBlend) * (profile.strideScale ?? 1);
-      const cycleDistance = Math.min(preferredCycle, excursion / (stance * .5 + .045)) * (1 - .22 * across);
+      const cycleDistance = Math.min(preferredCycle, excursion / (stance * .5 + .045)) * (1 - .22 * across) * (1 - .22 * doubleSupport);
       phase = moving ? (phase + distance / cycleDistance) % 1 : phase;
       flightProgress = 0;
       flightRise = 0;
+      if (profile.lateralSteps && runRequested && !resting && !cut && moving) {
+        const vx = dx / distance, vz = dz / distance;
+        const wish = intent && speed < 2.25 && Math.hypot(intent.x,intent.z) > .3 ? intent : { x:vx, z:vz };
+        const wishLength = Math.hypot(wish.x,wish.z);
+        const exit = { x:wish.x / wishLength, z:wish.z / wishLength };
+        const aimX = Math.cos(aim), aimZ = -Math.sin(aim);
+        const lateral = exit.x * aimX + exit.z * aimZ;
+        if (lastStrafe && Math.abs(lateral) > .65 && exit.x * lastStrafe.x + exit.z * lastStrafe.z < -.65) {
+          const outer = lateral < 0 ? 1 : 0;
+          const boot = feet[outer];
+          const side = outer === 0 ? -1 : 1;
+          const goals = feet.map(f => ({ x:f.x, z:f.z }));
+          if (!boot.planted) {
+            goals[outer] = { x:point.x + side * aimX * (width + .12), z:point.z + side * aimZ * (width + .12) };
+          }
+          const braking = vx * exit.x + vz * exit.z < 0;
+          cut = { outer, time:0, startPhase:phase, duration:braking ? .21 : .155, plantTime:boot.planted ? 0 : braking ? .085 : .06,
+            start:feet.map(f => ({ ...f })), goals, exit, heading:aim + 1.04 * lateral };
+          recovery = undefined;
+          lastStrafe = undefined;
+        } else if (speed > 1.65) {
+          lastStrafe = Math.abs(vx * aimX + vz * aimZ) > .65 ? { x:vx, z:vz } : undefined;
+        }
+      }
+      if (!runRequested || resting) cut = undefined;
+      if (cut) {
+        turnStep(point, angle, delta);
+        return feet;
+      }
+      cutLoad = 0;
+      if (resting || !runRequested || movement < .16) lastStrafe = undefined;
       if (!moving) {
         for (const foot of feet) { foot.stanceProgress = .5; foot.swing = 0; }
         support *= Math.exp(-delta * 9);

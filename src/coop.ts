@@ -27,7 +27,7 @@ export class Coop {
   cycle=false;
   interact=false;
   get connected(){return !!this.socket;}
-  connect(room:string|null,onJoin:(code:string,cars:[string,Damage][])=>void,receive:(s:Snapshot)=>void,closed:()=>void) {
+  connect(room:string|null,onJoin:(code:string,cars:[string,Damage][],broken:string[])=>void,receive:(s:Snapshot)=>void,closed:()=>void) {
     if(this.socket)return;
     const url=new URL("/coop",location.href);
     url.protocol=location.protocol==="https:"?"wss:":"ws:";
@@ -35,7 +35,7 @@ export class Coop {
     const socket=this.socket=new WebSocket(url);
     socket.onmessage=event=>{
       const data=JSON.parse(event.data);
-      if(data.room){this.id=data.id;onJoin(data.room,data.cars??[]);return;}
+      if(data.room){this.id=data.id;onJoin(data.room,data.cars??[],data.broken??[]);return;}
       this.heroes=data.players;
       this.lastSnapshot=performance.now();
       receive(data);
@@ -62,7 +62,7 @@ export class Coop {
       if(!prev)return z;
       const previous={x:prev.x,z:prev.z,facing:prev.facing};
       // Models retain a reference to their zombie throughout its life.
-      for(const field of ["stumble","soundTarget","restingGroup"] as const) delete prev[field];
+      for(const field of ["stumble","soundTarget","restingGroup","attack"] as const) delete prev[field];
       return Object.assign(prev,z,{previous});
     });
     game.ammoCrate=s.drops.ammoCrate; game.weaponDrop=s.drops.weaponDrop;

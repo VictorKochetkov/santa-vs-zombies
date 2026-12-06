@@ -4,22 +4,8 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { WeaponId } from "./weapons";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { material } from "./materials";
-
-export function createAmmoCrate(scene: Scene) {
-  const crate = CreateBox("open ammo tray", {width:.86, height:.09, depth:1.04}, scene);
-  crate.material = material(scene, "#607052", "olive ammunition case");
-  for (const side of [-1,1]) {
-    const rim = CreateBox("low case rim", {width:.043, height:.12, depth:1.04}, scene);
-    rim.parent = crate;
-    rim.position.set(side*.41,.035,0);
-    rim.material = crate.material;
-  }
-  crate.setEnabled(false);
-  return crate;
-}
 
 export function createAmmoModel(scene: Scene, weapon: WeaponId) {
   const brass = material(scene,"#e1aa57","cartridge brass");

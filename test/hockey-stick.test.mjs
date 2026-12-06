@@ -4,6 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { strikePose } from "../src/zombie-attack.ts";
 import { hockeyStickPose } from "../src/hockey-stick.ts";
 
 test("both gloves meet the shaft throughout a proximity swing and return to carry", () => {
@@ -26,22 +27,21 @@ test("both gloves meet the shaft throughout a proximity swing and return to carr
       return {side,shoulder,elbow};
     });
     const pose = hockeyStickPose(stick,arms);
-    function tick(santa,sway=0) {
-      pose(1/60,{x:0,z:0},0,santa,sway);
+    function tick(attack,sway=0) {
+      const {windup,strike} = strikePose(attack);
+      pose(windup,strike,sway);
       for (const {side,elbow} of arms) {
         const glove = Vector3.TransformCoordinates(new Vector3(0,-.305,.02),elbow.computeWorldMatrix(true));
         const onShaft = Vector3.TransformCoordinates(new Vector3(0,side*.19,0),stick.computeWorldMatrix(true));
         assert.ok(Vector3.Distance(glove,onShaft)<.001);
       }
     }
-    tick({x:0,z:6});
+    tick(undefined);
     const carry = stick.rotationQuaternion.clone();
-    for(let i=0;i<60;i++) tick({x:0,z:-1});
-    assert.ok(carry.equalsWithEpsilon(stick.rotationQuaternion));
     let lifted = false;
     for(let i=0;i<100;i++){
       arms[1].shoulder.position.z = i<60 ? -.095 : -.005;
-      tick(i<40 ? {x:0,z:1.75} : {x:0,z:5},Math.sin(i*.15));
+      tick({style:"hockey",age:i/60},Math.sin(i*.15));
       if(stick.position.y>.32) lifted=true;
     }
     assert.ok(lifted);

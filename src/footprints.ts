@@ -47,19 +47,20 @@ float sole(vec2 p) {
 
 void main() {
   float age = worldSeconds - state.x;
-  if (state.y <= 0.0 || age >= ${lifetime}.0) discard;
+  if (state.y == 0.0 || age >= ${lifetime}.0) discard;
 
   vec2 p = soleUV * 2.0 - 1.0;
-  float shape = sole(p);
-  float rim = sole(p + vec2(0.085, -0.052)) * (1.0 - shape);
-  float tread = smoothstep(0.16, 0.38, abs(fract((p.y + abs(p.x) * 0.27) * 3.8) - 0.5));
+  bool ski = state.y < 0.0;
+  float shape = ski ? 1.0 - smoothstep(.62,1.0,abs(p.x)) : sole(p);
+  float rim = ski ? 0.0 : sole(p + vec2(0.085, -0.052)) * (1.0 - shape);
+  float tread = ski ? 0.7 : smoothstep(0.16, 0.38, abs(fract((p.y + abs(p.x) * 0.27) * 3.8) - 0.5));
   vec2 cell = floor(soleUV * vec2(20.0, 34.0));
   float grain = fract(sin(dot(cell, vec2(17.91, 73.24)) + state.x) * 31245.238);
   float covered = smoothstep(2.0, ${lifetime}.0, age);
   float exposed = 1.0 - smoothstep(grain * 0.35 + 0.35, grain * 0.35 + 0.65, covered);
   float depression = shape * mix(0.47, 0.81, tread) * exposed;
   float snowEdge = 0.30 * rim * exposed * (1.0 - covered);
-  float alpha = state.y * (depression + snowEdge) * (1.0 - covered);
+  float alpha = abs(state.y) * (depression + snowEdge) * (1.0 - covered);
   if (alpha < 0.004) discard;
   vec3 compressedSnow = mix(vec3(0.11, 0.18, 0.24), vec3(0.30, 0.39, 0.45), daylight);
   vec3 litSnow = mix(vec3(0.43, 0.52, 0.62), vec3(0.92, 0.95, 0.97), daylight);
@@ -107,14 +108,14 @@ export function createFootprints(scene: Scene) {
   let visibleUntil = 0;
 
   return {
-    stamp(contact: Footfall, seconds: number) {
+    stamp(contact: Footfall, seconds: number, ski = false) {
       const sin = Math.sin(contact.angle);
       const cos = Math.cos(contact.angle);
       const opacity = (0.56 + 0.09 * contact.running) * (1 - 0.85 * groundExposure(contact.x, contact.z));
       for (let z = 0; z < row; z++) {
-        const forward = (z / subdivisions - 0.5) * 0.47 + 0.045;
+        const forward = (z / subdivisions - 0.5) * (ski ? .62 : .47) + .045;
         for (let x = 0; x < row; x++) {
-          const across = (x / subdivisions - 0.5) * 0.29;
+          const across = (x / subdivisions - 0.5) * (ski ? .092 : .29);
           const worldX = contact.x + across * cos + forward * sin;
           const worldZ = contact.z - across * sin + forward * cos;
           const index = slot * verticesPerPrint + z * row + x;
@@ -122,7 +123,7 @@ export function createFootprints(scene: Scene) {
           positions[index * 3 + 1] = heightAt(worldX, worldZ) + 0.013 + slot * 0.000002;
           positions[index * 3 + 2] = worldZ;
           state[index * 2] = seconds;
-          state[index * 2 + 1] = opacity;
+          state[index * 2 + 1] = ski ? -.45*opacity : opacity;
         }
       }
       mesh.updateVerticesData("position", positions);

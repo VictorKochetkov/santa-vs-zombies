@@ -1,7 +1,7 @@
-import type { ZombieKind } from "./zombie-types.ts";
+import type { ZombieKind, ZombieRide } from "./zombie-types.ts";
 import { distanceSquared, type Point } from "./world.ts";
 
-type Pack = { kinds: ZombieKind[]; count: number; delay: number; spacing: number; spread: number; bearing: number; pace: number };
+type Pack = { rides?: ZombieRide[]; kinds: ZombieKind[]; count: number; delay: number; spacing: number; spread: number; bearing: number; pace: number };
 
 // Members of a pack enter a few steps apart through the same patch of forest.
 export class Waves {
@@ -31,6 +31,10 @@ export class Waves {
       { kinds: ["walker"], count: 1 + Math.floor(strength / 5), delay: 2.1, spacing: .55, spread: 2.3, bearing: flank * .28, pace: .98 },
       { kinds: ["walker", "brute", "walker", "runner", "walker"], count: 3 + Math.floor(strength / 3), delay: 1.1, spacing: .32, spread: 3.2, bearing: -flank * .42, pace: 1 },
     ];
+    if (this.number >= 2) {
+      this.packs.push({ kinds: ["runner"], rides: ["skier", "cyclist"], count: 2, delay: 1.4, spacing: 1.35,
+        spread: 2.4, bearing: flank * .82, pace: 1 });
+    }
     if (this.number >= 3) {
       this.packs.push({ kinds: ["walker", "runner", "walker"], count: 2 + Math.floor(strength / 5), delay: .65, spacing: .37,
         spread: 2.3, bearing: flank * (1.05 + random() * .55), pace: 1.05 });
@@ -57,7 +61,7 @@ export class Waves {
     }
 
     const pack = this.packs[this.index];
-    let arrival: (Point & { kind: ZombieKind; pace: number }) | undefined;
+    let arrival: (Point & { kind: ZombieKind; ride?: ZombieRide; pace: number }) | undefined;
     if (room) {
       // If Santa runs through an entrance or leaves it far behind, pick a fresh
       // entrance for the remaining arrivals. Zombies already in the world keep pursuing.
@@ -76,8 +80,9 @@ export class Waves {
         const point = { x: center.x + (this.random() - .5) * pack.spread, z: center.z + (this.random() - .5) * pack.spread };
         if (distanceSquared(point, player) >= 12 ** 2 && canEnter(point)) {
           this.entrance = center;
-          const kind = pack.kinds[(pack.count - this.remaining) % pack.kinds.length];
-          arrival = { ...point, kind, pace: pack.pace * (.88 + this.random() * .24) };
+          const member = pack.count - this.remaining;
+          const kind = pack.kinds[member % pack.kinds.length];
+          arrival = { ...point, kind, ride: pack.rides?.[member], pace: pack.pace * (.88 + this.random() * .24) };
           break;
         }
         if (attempt === 5) this.entrance = undefined;

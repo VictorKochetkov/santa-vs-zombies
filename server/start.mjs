@@ -30,7 +30,7 @@ ws.on("connection",(socket,req)=>{
   const id=randomUUID();
   if(!room || !room.match.join(id)){socket.close(1008,"unavailable");return;}
   room.peers.set(id,socket);
-  socket.send(JSON.stringify({id,room:room.code,cars:[...room.match.carDamage.byCar]}));
+  socket.send(JSON.stringify({id,room:room.code,cars:[...room.match.carDamage.byCar],broken:[...room.match.snowmen.broken]}));
   const p=room.match.players.get(id);
   let count=0, reset=Date.now();
   socket.on("error",()=>socket.terminate());

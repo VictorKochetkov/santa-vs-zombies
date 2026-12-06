@@ -105,7 +105,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       flash.position.z += .085;
     },
     muzzle() { return Vector3.TransformCoordinates(models[selected].tip, models[selected].root.computeWorldMatrix(true)); },
-    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, melee?: MeleeWeapon, swing = 0, pump = 0) {
+    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, melee?: MeleeWeapon, swing = 0, pump = 0, moveIntent?: Point) {
       const holdingPistol = selected === "pistol" && !melee;
       models.pistol.root.setEnabled(holdingPistol);
       rifle.setEnabled(!melee);
@@ -126,7 +126,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       // At a strafe the pelvis opens toward the leading foot. Backpedalling keeps both knees facing forward.
       const moving = distance > .0001 && distance < 1.5;
       const lateral = moving ? (dx*Math.cos(aim) - dz*Math.sin(aim)) / distance : 0;
-      const desired = aim + 1.04*lateral;
+      const desired = aim + 1.04 * lateral * (.72 + .28 * Math.min(1, distance / Math.max(delta * 2.2, .001)));
       const turn = Math.atan2(Math.sin(desired-lowerHeading),Math.cos(desired-lowerHeading));
       lowerHeading += Math.max(-9*delta, Math.min(9*delta, turn*(1-Math.exp(-delta*15))));
       const angle = lowerHeading;
@@ -142,7 +142,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const travelX = moving ? dx / distance : sin;
       const travelZ = moving ? dz / distance : cos;
       const gradeAhead = heightAt(point.x + travelX * .5, point.z + travelZ * .5) - heightAt(point.x - travelX * .5, point.z - travelZ * .5);
-      const feet = gait.update(point, angle, delta, runRequested, resting, gradeAhead);
+      const feet = gait.update(point, angle, delta, runRequested, resting, gradeAhead, aim, moveIntent);
       const motion = resting ? 0 : gait.movement;
       const run = resting ? 0 : gait.runBlend;
       const cycle = gait.phase * Math.PI * 2;
@@ -155,7 +155,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const across = heightAt(point.x + cos * .18, point.z - sin * .18) - heightAt(point.x - cos * .18, point.z + sin * .18);
       const bank = Math.max(-.19, Math.min(.19, .58 * Math.atan2(across, .36))) * motion * (1 - run);
       rotate(pelvis, fore * (.075 + run * .025), .009 * run, bank + transfer * .024);
-      pelvis.position.x = transfer * (.026 - .013 * run);
+      pelvis.position.x = transfer * (.026 - .013 * run) + .065 * gait.cutLoad;
       const standingHeight = hipHeight - .004;
 
       let plantedLimit = Infinity;
@@ -218,7 +218,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       }
       const supported = Number.isFinite(plantedLimit);
       const pelvisY = supported
-        ? walkingPelvisHeight(supportHeight, preferredSupport, plantedLimit, delta, run)
+        ? walkingPelvisHeight(supportHeight, preferredSupport - .038 * Math.abs(gait.cutLoad), plantedLimit, delta, run)
         : gait.airborneHeight(takeoffHeight, landingHeight, legLength);
       if (supported) takeoffHeight = pelvisY;
       supportHeight = pelvisY;

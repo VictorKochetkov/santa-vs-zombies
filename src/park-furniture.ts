@@ -13,7 +13,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import { heightAt, parkDistrict, parkFixtures, type ParkFixture } from "./park-layout";
+import { heightAt, parkDistrict, parkSite, plazaCenter, parkFixtures, type ParkFixture } from "./park-layout";
 import { chunkAt, type Point } from "./world";
 import { applyCameraCutout, material } from "./materials";
 import type { CastShadow } from "./winter-light";
@@ -173,6 +173,40 @@ function parkMap(scene:Scene) {
   return surface;
 }
 
+// One enamel fingerboard per crossing. Both faces read upright as the camera turns.
+function wayfinding(scene: Scene) {
+  const labels = new Map<string, ReturnType<typeof material>>();
+  return (lamp: ParkFixture, target: Point, label: string, solid: Batch, root: TransformNode) => {
+    let enamel = labels.get(label);
+    if (!enamel) {
+      enamel = material(scene,"#ffffff","wayfinding " + label);
+      const texture = new DynamicTexture(label,{width:256,height:64},scene,true);
+      const g = texture.getContext() as CanvasRenderingContext2D;
+      g.fillStyle="#204a43"; g.fillRect(0,0,256,64);
+      g.fillStyle="#fff1d2"; g.textAlign="center"; g.textBaseline="middle";
+      g.font="bold 44px sans-serif"; g.fillText(label,128,33,240);
+      texture.update(); enamel.diffuseTexture=texture;
+      enamel.emissiveColor.set(.19,.19,.16);
+      labels.set(label,enamel);
+    }
+    const a=Math.atan2(target.z-lamp.z,target.x-lamp.x), dx=Math.cos(a), dz=Math.sin(a);
+    const y=heightAt(lamp.x,lamp.z)+2.23;
+    const at=(along:number,h:number,across:number)=>v(lamp.x+dx*along-dz*across,y+h,lamp.z+dz*along+dx*across);
+    const outline=[[0,-.17],[1.28,-.17],[1.48,0],[1.28,.17],[0,.17]];
+    for (const face of [-1,1]) {
+      solid.panel(outline.map(([d,h])=>at(d,h,face*.034)),v(-dz*face,0,dx*face),"#204a43");
+      const plate=CreatePlane("direction to "+label,{width:1.16,height:.30},scene);
+      plate.position.copyFrom(at(.66,0,face*.036));
+      plate.rotation.y=-a+(face===1 ? Math.PI : 0);
+      plate.material=enamel; plate.parent=root; plate.isPickable=false;
+    }
+    for (let i=0;i<outline.length;i++) {
+      const [d,h]=outline[i], [e,j]=outline[(i+1)%outline.length];
+      solid.panel([at(d,h,-.034),at(e,j,-.034),at(e,j,.034),at(d,h,.034)],v(0,1,0),"#b9a375");
+    }
+  };
+}
+
 export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vector3, cameraAxis: Vector3, effects: ReturnType<typeof createParkEffects>) {
   const paint=material(scene,"#ffffff","painted iron and wood");
   const glow=material(scene,"#ffffff","festive lights");
@@ -181,6 +215,7 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
   glow.backFaceCulling=false;paint.backFaceCulling=false;
   applyCameraCutout(player, cameraAxis, paint, glow);
   const guide=parkMap(scene);
+  const pointTo=wayfinding(scene);
   const signs = kioskSigns(scene);
   const postal = postboxSign(scene);
   return (origin:Point,root:TransformNode) => {
@@ -226,9 +261,29 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
           panel.parent = root;
           panel.isPickable = false;
         }
+      } else if (item.kind==="snowman") {
+        const figure=new Batch(), remains=new Batch();
+        drawParkDetail(item,figure,lit,root,postal);
+        const base=v(item.x,heightAt(item.x,item.z),item.z);
+        for(let i=0;i<11;i++) {
+          const angle=i*2.4, radius=.16+.073*i, size=.38-.02*i;
+          remains.add(sphere,base.add(v(Math.cos(angle)*radius,.045,Math.sin(angle)*radius)),v(size,.52*size,size),"#e5eceb");
+        }
+        remains.rod(base.add(v(-.28,.07,.15)),base.add(v(-.68,.06,.45)),.04,"#74563a");
+        const intact=figure.build(root,"snowman",paint), debris=remains.build(root,"broken snowman",paint);
+        cast(intact); cast(debris); effects.trackSnowman(item,intact,debris);
       } else drawParkDetail(item, solid, lit, root, postal);
     }
     const district=parkDistrict(cell);
+    if (district==="garden") {
+      const site=parkSite(cell), plaza=plazaCenter(cell);
+      const target=site ?? plaza ?? items.find(item=>item.kind==="carousel");
+      if (target) {
+        const label=site ? {kiosk:"Киоск",parking:"Парковка",rink:"Каток"}[site.kind] : plaza ? "Площадь" : "Карусель";
+        const post=target.x < origin.x ? items[1] : items[0];
+        pointTo(post,target,label,solid,root);
+      }
+    }
     if (district==="garden") festoon(items[0],items[1],solid,lit,Math.abs(cell.x+cell.z)%4);
     cast(solid.build(root,"avenue fittings",paint));
     if (district!=="woodland" || items.some(f=>f.kind==="reindeer" || f.kind==="hotdogTrailer")) lit.build(root,"lit lanterns and garland",glow);

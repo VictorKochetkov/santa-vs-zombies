@@ -338,5 +338,32 @@ const bearMascot: Uniform = {
   },
 };
 
-export const uniforms = { clown, bearMascot, chef, soldier, police, doctor, firefighter, hockeyPlayer };
+function racingSuit(cyclist: boolean): Uniform {
+  const color = cyclist ? "#d78b2e" : "#268f9d";
+  return {
+    sleeveColor: color, trousers: "#293d50",
+    jacket(mesh) {
+      jacket(mesh, color, -.14);
+      mesh.panel(0,[[.20,.178,.139],[.245,.19,.146,-.006]],null,linen,cloth);
+    },
+    sleeve(mesh) {
+      mesh.panel(0,[[-.19,.073,.076],[-.145,.077,.08]],null,linen,cloth);
+    },
+    headwear(mesh) {
+      if (cyclist) {
+        mesh.panel(0,[[.09,.12,.143,-.005],[.15,.135,.168,-.015],[.204,.122,.152,-.024],
+          [.25,.071,.104,-.03],[.26,.025,.050,-.03]],null,"#f0c64c",plain);
+        for (const x of [-.055,.055]) mesh.panel(x,[[.21,.016,.088,-.03],[.246,.013,.072,-.021]],
+          null,charcoal,plain);
+      } else {
+        mesh.panel(0,[[.102,.122,.121],[.16,.124,.119],[.205,.108,.107],
+          [.245,.048,.053],[.256,.012,.014]],null,"#d34148",fleece);
+        mesh.panel(0,[[.066,.118,.123,.009],[.117,.125,.133,.008]],null,charcoal,plain);
+        mesh.panel(0,[[.072,.083,.045,.099],[.113,.098,.048,.095]],null,"#72bad4",plain);
+      }
+    },
+  };
+}
+
+export const uniforms = { skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, chef, soldier, police, doctor, firefighter, hockeyPlayer };
 export type { Uniform };
