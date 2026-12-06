@@ -64,7 +64,7 @@ main:not([data-mode="ready"]) footer { display: none; }
     radial-gradient(circle, currentColor 1px, transparent 1.4px) center / 4px 4px;
   background-repeat: no-repeat;
 }
-#target-health {
+#zombie-health-bars > progress {
   position: absolute;
   top: 0;
   left: 0;
@@ -79,9 +79,9 @@ main:not([data-mode="ready"]) footer { display: none; }
   background: #433c37;
   box-shadow: 0 1px 2px #17252566;
 }
-#target-health::-webkit-progress-bar { background: #433c37; }
-#target-health::-webkit-progress-value { background: #ebac87; }
-#target-health::-moz-progress-bar { background: #ebac87; }
+#zombie-health-bars > progress::-webkit-progress-bar { background: #433c37; }
+#zombie-health-bars > progress::-webkit-progress-value { background: #ebac87; }
+#zombie-health-bars > progress::-moz-progress-bar { background: #ebac87; }
 #reticle.on-target { color: #ffd28b; }
 main[data-mode="playing"] #island { cursor: none; }
 main:not([data-mode="playing"]) #reticle { display: none; }

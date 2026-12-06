@@ -435,7 +435,7 @@ function start() {
     target.y += (focus.y-target.y)*blend;
     camera.position.copyFrom(target).addInPlace(offset); camera.setTarget(target);
   }
-  const targetHealth = el<HTMLProgressElement>("target-health");
+  const healthBars = el("zombie-health-bars");
   const reticle = el("reticle");
   function projectAim(point: Point, height = 1.2) {
     const scale = canvas.clientHeight / (2 * camera.orthoTop!);
@@ -654,21 +654,27 @@ function start() {
         models.delete(id);
       }
     }
+    let visibleBars = 0;
     for (const zombie of zombies) {
       let model = models.get(zombie.id);
       if (!model) { model = makeZombie(zombie, game.crowdSeed); models.set(zombie.id,model); }
       model.setTargeted(zombie === aimTarget);
       model.update(time,landInSnow,alpha,playing() ? renderedPlayer : undefined);
+      if (playing() && zombie.health > 0 && (zombie.health < zombie.maxHealth || zombie === aimTarget)) {
+        let bar = healthBars.children.item(visibleBars) as HTMLProgressElement | null;
+        if (!bar) {
+          bar = document.createElement("progress");
+          bar.setAttribute("aria-label", "Здоровье зомби");
+          healthBars.append(bar);
+        }
+        const spot = projectAim(model.position, model.barHeight);
+        bar.style.transform = `translate(${spot.x}px,${spot.y - 4}px)`;
+        bar.max = zombie.maxHealth;
+        bar.value = zombie.health;
+        visibleBars++;
+      }
     }
-    const selected = aimTarget && game.zombies.find(z => z.id === aimTarget.id && z.health > 0);
-    const selectedModel = selected && models.get(selected.id);
-    targetHealth.hidden = !selectedModel;
-    if (selected && selectedModel) {
-      const spot = projectAim(selectedModel.position, selectedModel.barHeight);
-      targetHealth.style.transform = `translate(${spot.x}px,${spot.y - 4}px)`;
-      targetHealth.max = selected.maxHealth;
-      targetHealth.value = selected.health;
-    }
+    while (healthBars.children.length > visibleBars) healthBars.lastElementChild!.remove();
     const drop = game.weaponDrop;
     for (const { id, root } of weaponModels) {
       root.setEnabled(drop?.weapon === id);
