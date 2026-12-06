@@ -3,16 +3,16 @@ import { pumpTiming, type WeaponId } from "./weapons.ts";
 
 const reports = {
   shotgun: { seed: 3401, length: .62, cutoff: 3600, attack: 1.4, crackDecay: 82,
-    mid: 1.26, midDecay: 23, bass: 1.05, pitch: 106, bassDecay: 21, tickAt: .038, tick: .5, level: .64 },
+    mid: 1.26, midDecay: 23, bass: 1.05, pitch: 106, bassDecay: 21, tickAt: .038, tick: .5, level: .975 },
   // A bright snap and a light, separate tick.
   pistol: { seed: 701, length: .15, cutoff: 4800, attack: 1.15, crackDecay: 170,
-    mid: .32, midDecay: 58, bass: .19, pitch: 245, bassDecay: 75, tickAt: .029, tick: .44, level: .34 },
+    mid: .32, midDecay: 58, bass: .19, pitch: 245, bassDecay: 75, tickAt: .029, tick: .44, level: .52 },
   // A broad crack with a lower, longer rumble.
   ak: { seed: 1301, length: .31, cutoff: 3200, attack: .93, crackDecay: 100,
-    mid: .94, midDecay: 26, bass: .7, pitch: 133, bassDecay: 30, tickAt: .048, tick: .28, level: .43 },
+    mid: .94, midDecay: 26, bass: .7, pitch: 133, bassDecay: 30, tickAt: .048, tick: .28, level: .66 },
   // A compact midrange knock with a tight double click.
   mp5: { seed: 1901, length: .095, cutoff: 1950, attack: .44, crackDecay: 220,
-    mid: 1.1, midDecay: 92, bass: .39, pitch: 345, bassDecay: 105, tickAt: .012, tick: .72, level: .33 },
+    mid: 1.1, midDecay: 92, bass: .39, pitch: 345, bassDecay: 105, tickAt: .012, tick: .72, level: .51 },
 } as const;
 
 // Two textured slides, each ending with a short mechanical stop.
@@ -66,7 +66,13 @@ function makeReport(audio: AudioContext, weapon: WeaponId) {
     peak = Math.max(peak, Math.abs(samples[i]));
   }
   const gain = p.level / peak;
-  for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+  // Lift the report by 4 dB and soften only the loudest transients.
+  const boost = 10 ** (4 / 20);
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i] * gain * boost;
+    const magnitude = Math.abs(sample);
+    samples[i] = magnitude <= .90 ? sample : Math.sign(sample) * (.90 + .09 * Math.tanh((magnitude - .90) / .09));
+  }
   if (weapon === "shotgun") addPump(samples, rate);
   return buffer;
 }

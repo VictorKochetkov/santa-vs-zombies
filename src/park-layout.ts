@@ -1,4 +1,5 @@
 import { carModel, type CarModel } from "./car-models.ts";
+import { outsidePark } from "./park-perimeter.ts";
 import { randomGenerator, makeChunk, chunkAt, chunkSeed, chunkSize, heightAt as interpolateHeight, terrainVertexHeight as forestVertex, type ChunkCoordinate, type Point, type Tree } from "./world.ts";
 
 // The park has gently graded ground. Use the same triangle interpolation for
@@ -18,7 +19,7 @@ export const plazaOffset = 2.6;
 export const plazaRadius = 7.4;
 
 export function plazaCenter(cell: ChunkCoordinate): Point | undefined {
-  if ((cell.x - 2 * cell.z + 2) % plazaSpacing !== 0) return;
+  if (outsidePark(cell) || (cell.x - 2 * cell.z + 2) % plazaSpacing !== 0) return;
   return {x: cell.x * chunkSize, z: cell.z * chunkSize + plazaOffset};
 }
 
@@ -26,10 +27,16 @@ const districtPeriod = 6;
 const mod = (value: number, period: number) => ((value % period) + period) % period;
 
 export function parkDistrict(cell: ChunkCoordinate) {
+  if (outsidePark(cell)) return "forest";
   if (plazaCenter(cell)) return "garden";
   const x = mod(cell.x,districtPeriod), z = mod(cell.z,districtPeriod);
   if (x === 0 && z === 5) return "lot";
   return x >= 4 && z >= 1 && z <= 3 ? "woodland" : "garden";
+}
+
+export function woodedCell(cell: ChunkCoordinate) {
+  const district = parkDistrict(cell);
+  return district === "forest" || district === "woodland";
 }
 
 // Bends taper to zero at both ends, where the trails join the adjoining alleys.
@@ -45,13 +52,7 @@ export type ParkSite = Point & {kind: "kiosk" | "rink" | "roundRink" | "parking"
 export const roundRinkRadius = 3.4;
 export const rinkHalfWidth = 3.1;
 export const rinkHalfLength = 5.3;
-export const bandstand = {kind: "bandstand", x: 7.7, z: -2.7, side: 1} as const;
-export const stageHalfDepth = 1.65, stageHalfWidth = 3.25;
-export const fixtureSearchRadius = Math.hypot(stageHalfDepth + .2, stageHalfWidth + .2);
-
-function stageEdge(x: number, z: number) {
-  return Math.max(Math.abs(x-bandstand.x)-stageHalfDepth, Math.abs(z-bandstand.z)-stageHalfWidth);
-}
+export const fixtureSearchRadius = 4;
 
 const siteKinds = ["kiosk", "parking", undefined, "rink", "roundRink", "kiosk", "rink"] as const;
 
@@ -111,13 +112,7 @@ function landscapeHeight(x:number,z:number) {
 
 export function terrainVertexHeight(x: number, z: number) {
   const cell=chunkAt({x,z}), district=parkDistrict(cell);
-  if (cell.x === 0 && cell.z === 0) {
-    const edge = stageEdge(x,z);
-    if (edge < 1.6) {
-      const level = landscapeHeight(bandstand.x,bandstand.z);
-      return level + (landscapeHeight(x,z)-level)*smooth((edge-.45)/1.15);
-    }
-  }
+  if (district === "forest") return naturalHeight(x,z);
   if(district === "woodland") {
     const hill=(px:number,pz:number)=>{
       const u=(px-cell.x*chunkSize)/chunkSize,w=(pz-cell.z*chunkSize)/chunkSize;
@@ -145,6 +140,7 @@ export function pathEdge(x: number,z: number) {
   const avenueEdge = Math.min(fromGrid(x-avenueBend(z))-avenueWidth, fromGrid(z-crossOffset)-sidePathWidth);
   const cell = chunkAt({x, z});
   const district = parkDistrict(cell), u=x-cell.x*chunkSize, w=z-cell.z*chunkSize;
+  if (district === "forest") return Infinity;
   if (district === "lot") return Math.min(avenueEdge, Math.max(Math.abs(u)-lotHalfWidth,Math.abs(w)-lotHalfLength));
   if (district === "woodland") {
     const vertical=Math.abs(u-avenueBend(z)-6.4*trailBend(w))-(avenueWidth-.75*Math.cos(Math.PI*w/chunkSize)**2);
@@ -155,14 +151,14 @@ export function pathEdge(x: number,z: number) {
   const center = plazaCenter(cell);
   if (center) return Math.min(avenueEdge, Math.hypot(x - center.x, z - center.z) - plazaRadius);
   const site = parkSite(cell);
-  if (site) return Math.min(avenueEdge, siteEdge(x, z, site), cell.x === 0 && cell.z === 0 ? stageEdge(x,z) : Infinity);
+  if (site) return Math.min(avenueEdge, siteEdge(x, z, site));
   const carousel = carouselCenter(cell);
   return Math.min(avenueEdge, Math.hypot(x - carousel.x, z - carousel.z) - 2.65);
 }
 
-export type ParkedCar = Point & {kind:"car"; side:number; tilt?:number; model?:CarModel; wagon?:boolean; running:boolean};
+export type ParkedCar = Point & {kind:"car"; side:number; tilt?:number; model?:CarModel; service?:"police" | "ambulance" | "fire"; wagon?:boolean; running:boolean};
 export type ParkFixture = Point & {side: number} & (
-  {kind: "bandstand" | "lamp" | "bench" | "map" | "spruce" | "kiosk" | "carousel" | "parkingSign" | "reindeer" | "fawn" | "sleigh" | "hotdogTrailer" | "snowman" | "postbox" | "berries"}
+  {kind: "lamp" | "bench" | "map" | "spruce" | "kiosk" | "carousel" | "parkingSign" | "reindeer" | "fawn" | "sleigh" | "hotdogTrailer" | "snowman" | "postbox" | "berries"}
   | ParkedCar
   | {kind: "board"; halfX: number; halfZ: number}
 );
@@ -188,6 +184,35 @@ function parkedFleet(spaces:(Point & {side:number})[]):ParkedCar[] {
       const other=model==="suv" ? "van" : "suv";
       const slot=cars.find(c=>c.model!==other) ?? cars[0];
       slot.model=model;
+    }
+  }
+  if(cars.length) {
+    const seed=chunkSeed(Math.round(spaces[0].x*10),Math.round(spaces[0].z*10),641);
+    const start=seed%cars.length;
+    const bays=[...cars.slice(start),...cars.slice(0,start)];
+    if(cars.length>=6 || seed%5===0) {
+      if(cars.length>=6 || seed%2===0) {
+        const ambulance=bays.find(c=>c.model==="van") ?? bays[0];
+        ambulance.model="van";
+        ambulance.service="ambulance";
+      }
+      if(cars.length>=6 || seed%2===1) {
+        const available=bays.filter(c=>!c.service);
+        const police=available.find(c=>c.model==="sedan" || c.model==="wagon")
+          ?? available.find(c=>c.model!=="suv") ?? available[0];
+        if(police) {
+          police.model="sedan";
+          police.service="police";
+        }
+      }
+    }
+    if(cars.length>=6 || seed%15===1) {
+      const available=bays.filter(c=>!c.service);
+      const truck=available.find(c=>c.model==="van") ?? available.find(c=>c.model!=="suv") ?? available[0];
+      if(truck) {
+        truck.model="van";
+        truck.service="fire";
+      }
     }
   }
   // Even a two-space parking bay should include a quiet car and an idling one.
@@ -217,6 +242,7 @@ function siteFixtures(site: ParkSite): ParkFixture[] {
   return boards;
 }
 export function parkFixtures(cell: ChunkCoordinate): ParkFixture[] {
+  if (outsidePark(cell)) return [];
   const x = cell.x * chunkSize, z = cell.z * chunkSize;
   const row = z + lampRow;
   const side = chunkSeed(cell.x,cell.z,132) % 2 ? 1 : -1;
@@ -267,7 +293,6 @@ export function parkFixtures(cell: ChunkCoordinate): ParkFixture[] {
   const site = parkSite(cell);
   return [
     ...fixtures,
-    ...(cell.x === 0 && cell.z === 0 ? [bandstand] : []),
     ...(site && chunkSeed(cell.x,cell.z,877)%3===0
       ? [{kind:"reindeer" as const,x:x-site.side*7.15,z:z-3.8,side}] : []),
     ...(site ? siteFixtures(site) : [{kind: "carousel" as const, ...carouselCenter(cell), side}]),
@@ -282,7 +307,6 @@ export function parkFixtures(cell: ChunkCoordinate): ParkFixture[] {
 
 export function blocksPassage(p: Point, item: ParkFixture) {
   const dx = Math.abs(p.x-item.x), dz = Math.abs(p.z-item.z);
-  if (item.kind === "bandstand") return dx < stageHalfDepth + .2 && dz < stageHalfWidth + .2;
   if (item.kind === "hotdogTrailer") {
     if (dx<1.28 && dz<2.22) return true;
     return dx<.35 && p.z-item.z>2 && p.z-item.z<2.78;
@@ -356,6 +380,7 @@ export function santaStart(previous?: Point, random = Math.random): Point {
 }
 
 export function parkTree(tree: Tree) {
+  if (outsidePark(chunkAt(tree))) return true;
   if (pathEdge(tree.x,tree.z) < 2.15) return false;
   const fixtures = parkFixtures(chunkAt(tree));
   return fixtures.every(f => (tree.x-f.x)**2+(tree.z-f.z)**2 > 2.7**2)

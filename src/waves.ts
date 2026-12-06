@@ -1,11 +1,47 @@
+import { tr } from "./locale.ts";
 import type { ZombieKind, ZombieRide } from "./zombie-types.ts";
 import { distanceSquared, type Point } from "./world.ts";
 
+export const finalWave = 20;
+
+function packCounts(wave: number) {
+  const completed = wave - 1;
+  const strength = completed + Math.floor(completed ** 2 / 12);
+  return {
+    scouts: 2,
+    walkers: Math.floor(strength / 3),
+    main: 2 + strength,
+    runners: wave >= 2 ? 2 : 0,
+    flank: wave >= 3 ? 1 + Math.floor(strength / 2) : 0,
+    stragglers: Math.floor(strength / 3),
+  };
+}
+
+const laterArrivals = Array<number>(finalWave + 1).fill(0);
+for (let wave = finalWave; wave > 0; wave--) {
+  const size = Object.values(packCounts(wave)).reduce((sum, count) => sum + count, 0);
+  laterArrivals[wave - 1] = laterArrivals[wave] + size;
+}
+
+export const campaignTotal = laterArrivals[0];
+
 type Pack = { rides?: ZombieRide[]; kinds: ZombieKind[]; count: number; delay: number; spacing: number; spread: number; bearing: number; pace: number };
+
+const mainFormations: { name: string; kinds: ZombieKind[]; spacing: number; bearing: number }[] = [
+  { name: tr("Набег бегунов", "Runner rush"), kinds: ["walker", "runner", "runner"], spacing: .25, bearing: .8 },
+  { name: tr("Тяжёлая группа", "Heavy squad"), kinds: ["brute", "walker", "brute", "walker"], spacing: .64, bearing: .18 },
+  { name: tr("Фланговая атака", "Flanking attack"), kinds: ["walker", "brute", "runner", "walker"], spacing: .36, bearing: 1.15 },
+];
+const opening = { name: tr("Разведка", "Scouts"), kinds: ["walker", "brute"] as ZombieKind[], spacing: .32, bearing: .42 };
+
+export function waveFormation(wave: number) {
+  return wave <= 1 ? opening : mainFormations[(wave - 2) % mainFormations.length];
+}
 
 // Members of a pack enter a few steps apart through the same patch of forest.
 export class Waves {
   number = 0;
+  pending = 0;
   private packs: Pack[] = [];
   private index = 0;
   private remaining = 0;
@@ -19,28 +55,43 @@ export class Waves {
     this.random = random;
   }
 
+  get remainingArrivals() { return this.pending + laterArrivals[this.number]; }
+
+  get breakSeconds() {
+    if (this.number > 0 && this.number < finalWave && this.pending === 0) return Math.ceil(this.wait);
+  }
+
+  get finished() { return this.number === finalWave && this.index === this.packs.length; }
+
   begin(move: Point) {
+    if (this.number >= finalWave) return;
     this.number++;
     const random = this.random;
-    const strength = Math.min(this.number - 1, 8);
+    const counts = packCounts(this.number);
+    const formation = waveFormation(this.number);
     const moving = Math.hypot(move.x, move.z) > .3;
     this.heading = moving ? Math.atan2(move.x, move.z) + (random() - .5) * 2.4 : random() * Math.PI * 2;
     const flank = random() < .5 ? -1 : 1;
     this.packs = [
-      { kinds: ["walker", "runner"], count: 2, delay: .1, spacing: 1.05, spread: 1.3, bearing: 0, pace: 1.13 },
-      { kinds: ["walker"], count: 1 + Math.floor(strength / 5), delay: 2.1, spacing: .55, spread: 2.3, bearing: flank * .28, pace: .98 },
-      { kinds: ["walker", "brute", "walker", "runner", "walker"], count: 3 + Math.floor(strength / 3), delay: 1.1, spacing: .32, spread: 3.2, bearing: -flank * .42, pace: 1 },
+      { kinds: ["walker", "runner"], count: counts.scouts, delay: .1, spacing: 1.05, spread: 1.3, bearing: 0, pace: 1.13 },
+      { kinds: ["walker"], count: counts.walkers, delay: 2.1, spacing: .55, spread: 2.3, bearing: flank * .28, pace: .98 },
+      { kinds: formation.kinds, count: counts.main, delay: 1.1, spacing: formation.spacing, spread: 3.2, bearing: -flank * formation.bearing, pace: 1 },
     ];
-    if (this.number >= 2) {
-      this.packs.push({ kinds: ["runner"], rides: ["skier", "cyclist"], count: 2, delay: 1.4, spacing: 1.35,
+    if (counts.runners) {
+      const rides: ZombieRide[] = [];
+      if (this.number >= 5) rides.push("skier");
+      if (this.number >= 8) rides.push("cyclist");
+      this.packs.push({ kinds: ["runner"], rides, count: counts.runners, delay: 1.4, spacing: 1.35,
         spread: 2.4, bearing: flank * .82, pace: 1 });
     }
-    if (this.number >= 3) {
-      this.packs.push({ kinds: ["walker", "runner", "walker"], count: 2 + Math.floor(strength / 5), delay: .65, spacing: .37,
+    if (counts.flank) {
+      this.packs.push({ kinds: ["walker", "runner", "walker"], count: counts.flank, delay: .65, spacing: .37,
         spread: 2.3, bearing: flank * (1.05 + random() * .55), pace: 1.05 });
     }
-    this.packs.push({ kinds: ["walker"], count: 1 + Math.floor(strength / 6), delay: 1.7, spacing: .92, spread: 1.8, bearing: -.2 * flank, pace: .83 });
-    this.rest = 6 + random() * 2.5;
+    this.packs.push({ kinds: ["walker"], count: counts.stragglers, delay: 1.7, spacing: .92, spread: 1.8, bearing: -.2 * flank, pace: .83 });
+    this.packs = this.packs.filter(pack => pack.count > 0);
+    this.rest = 6 + random() * 2.5 - Math.min(2, (this.number - 1) * .15);
+    this.pending = this.packs.reduce((total, pack) => total + pack.count, 0);
     this.index = 0;
     this.startPack();
   }
@@ -53,6 +104,8 @@ export class Waves {
   }
 
   next(dt: number, player: Point, move: Point, room: boolean, canEnter: (p: Point) => boolean) {
+    if (this.finished) return;
+    if (this.pending > 0 && !room) return;
     this.wait -= dt;
     if (this.wait > 0) return;
     if (this.index === this.packs.length) {
@@ -90,6 +143,7 @@ export class Waves {
     }
 
     // Missed arrivals never accumulate into a burst after a crowded or blocked approach.
+    this.pending--;
     if (--this.remaining > 0) this.wait = pack.spacing * (.7 + this.random() * .6);
     else if (++this.index < this.packs.length) this.startPack();
     else this.wait = this.rest;

@@ -30,25 +30,37 @@ export function armGripSolver() {
   };
 }
 
-export function hockeyStickPose(stick: TransformNode, arms: Arm[]) {
+function twoHandedGrip(tool: TransformNode, arms: Arm[], roll?: Quaternion) {
   const shaft = Vector3.Zero(), target = Vector3.Zero();
   const solveGrip = armGripSolver();
-  stick.rotationQuaternion = Quaternion.Identity();
+  tool.rotationQuaternion = Quaternion.Identity();
   for (const {shoulder,elbow} of arms) {
     shoulder.rotationQuaternion ??= Quaternion.Identity();
     elbow.rotationQuaternion ??= Quaternion.Identity();
   }
-
-  return (windup: number, sweep: number, sway: number) => {
-    // All points are in torso space; the stick and both grips inherit the same body lean.
+  return (x: number, y: number, z: number, dx: number, dy: number, dz: number) => {
     const recoil = Math.min(0, arms[0].shoulder.position.z + .005, arms[1].shoulder.position.z + .005);
-    stick.position.set(.085*windup-.045*sweep, .14+.20*windup+.085*sweep+.012*sway, .245+.05*sweep+recoil);
-    shaft.set(.80-.43*windup-.75*sweep, .54-1.42*windup-.25*sweep, -.25+.51*windup-.71*sweep).normalize();
-    Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, shaft, stick.rotationQuaternion!);
+    tool.position.set(x,y,z+recoil);
+    shaft.set(dx,dy,dz).normalize();
+    Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, shaft, tool.rotationQuaternion!);
+    if (roll) tool.rotationQuaternion!.multiplyInPlace(roll);
     for (const arm of arms) {
       shaft.scaleToRef(arm.side*handSpacing,target);
-      target.addInPlace(stick.position);
+      target.addInPlace(tool.position);
       solveGrip(arm,target);
     }
   };
+}
+
+export function hockeyStickPose(stick: TransformNode, arms: Arm[]) {
+  const grip = twoHandedGrip(stick,arms);
+  return (windup: number, sweep: number, sway: number) => {
+    grip(.085*windup-.045*sweep, .14+.20*windup+.085*sweep+.012*sway, .245+.05*sweep,
+      .80-.43*windup-.75*sweep, .54-1.42*windup-.25*sweep, -.25+.51*windup-.71*sweep);
+  };
+}
+
+export function carryShovelPose(shovel: TransformNode, arms: Arm[]) {
+  const grip = twoHandedGrip(shovel,arms,Quaternion.RotationAxis(Vector3.UpReadOnly,1.26));
+  return (sway: number) => grip(0,.15+.019*sway,.255, .76,.57+.043*sway,.24);
 }

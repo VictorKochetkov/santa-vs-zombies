@@ -1,5 +1,8 @@
 import { riderGear } from "./rider-gear";
 import { riderPose, type RiderTrack } from "./rider-pose";
+import { createWeaponModel } from "./rifle";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
+import { material } from "./materials";
 import { drawStick } from "./stick-model";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
@@ -9,14 +12,13 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { bandMembers, type BandMember } from "./band-encounter";
-import { musicianUniform, uniforms, type Uniform } from "./zombie-uniforms";
-import { zombieProfession, zombieVariation } from "./zombie-variation";
+import { builder, courier, groundskeeper, uniforms, type Uniform } from "./zombie-uniforms";
+import { zombieGun, zombieProfession, zombieVariation } from "./zombie-variation";
 import { strikePose } from "./zombie-attack";
-import { hockeyStickPose } from "./hockey-stick";
+import { carryShovelPose, hockeyStickPose } from "./hockey-stick";
 import { createGait, walkingPelvisHeight } from "./gait";
 import { legExtension, legSolver, supportReach } from "./leg-solver";
-import { characterMaterial, broadFace, narrowFace, quiltedFront, cloth, fleece, Outfit, plain, undeadFace, type Section } from "./character-surface";
+import { characterMaterial, broadFace, narrowFace, cloth, fleece, Outfit, plain, undeadFace, type Section } from "./character-surface";
 import { ramp, retreatSteps, shoveContactAt, shoveDuration } from "./shove";
 import { headFollowDelay, stumbleDuration, type HitZone, type Zombie } from "./defense";
 import { Ray } from "@babylonjs/core/Culling/ray";
@@ -54,93 +56,14 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
   }
 
   const coats = [
-    { style:"quilted", coat:"#9b6b32", lapel:"#675639", hair:"#665e52", face:broadFace,
-      width:1.55, height:1.15, stride:1.14, lift:.82, lean:.10 },
-    { style:"overcoat", coat:"#766074", lapel:"#a49894", hair:"#948371", face:narrowFace,
-      width:.92, height:1.01, stride:.79, lift:.68, lean:.26 },
-    { style:"workVest", coat:"#ba8139", lapel:"#8a6441", hair:"#62574d", face:undeadFace,
-      width:1.50, height:1.12, stride:1.12, lift:.86, lean:.12 },
-    { style:"hood", coat:"#347c79", lapel:"#7aa79b", hair:"#4e504b", face:narrowFace,
-      width:.80, height:.94, stride:.90, lift:1.18, lean:.40 },
+    { hair:"#665e52", face:broadFace, width:1.55, height:1.15, stride:1.14, lift:.82, lean:.10 },
+    { hair:"#948371", face:narrowFace, width:.92, height:1.01, stride:.79, lift:.68, lean:.26 },
+    { hair:"#62574d", face:undeadFace, width:1.50, height:1.12, stride:1.12, lift:.86, lean:.12 },
+    { hair:"#4e504b", face:narrowFace, width:.80, height:.94, stride:.90, lift:1.18, lean:.40 },
   ];
-  function makeOutfit(build: typeof coats[number], detail: "stripes" | "scarf" | "pack" | "belt" | "satchel" | "shearling" | Uniform, headStyle: number) {
-    const {style,coat,lapel,hair,face} = build;
-    const padded = style === "quilted" || style === "workVest";
-    const uniform = typeof detail === "object" ? detail : undefined;
-    const jacket = template("weathered work jacket", uniform?.jacket ?? (mesh => {
-      const cut: Section[] = [
-        [-.142,.173,.102,-.017],[-.115,.196,.12,-.012],[-.04,.185,.127,-.007],
-        [.057,.151,.117],[.154,.148,.115,-.004],[.241,.166,.133,-.012],
-        [.333,.192,.141,-.024],[.409,.212,.133,-.032],[.464,.198,.113,-.035],
-        [.49,.118,.089,-.018],[.503,.076,.065,.003],
-      ];
-      if (style === "overcoat") {
-        cut.unshift([-.44,.22,.151,-.025],[-.32,.206,.143,-.019]);
-      }
-      if (style === "quilted" || style === "hood") {
-        mesh.panel(0,cut,null,style === "hood" ? coat : "#e4c08d",quiltedFront,
-          {start:-Math.PI/2,span:Math.PI,sides:24,planarUV:true,frayedHem:.038});
-        mesh.panel(0,cut,null,coat,cloth,{start:Math.PI/2,span:Math.PI,sides:24,wrinkles:.056,frayedHem:.038});
-      } else {
-        mesh.panel(0,cut,null,coat,cloth,{sides:32,wrinkles:.064,frayedHem:.054});
-      }
-      if (detail === "pack" || detail === "satchel") {
-        const backpack = detail === "pack";
-        const cx = backpack ? 0 : .157, cz = backpack ? -.16 : .04;
-        const cy = backpack ? .22 : -.04, w = backpack ? .138 : .084;
-        const leather = backpack ? "#475752" : "#b1865e";
-        mesh.panel(cx,[[cy-.135,w*.72,.054,cz],[cy-.109,w,.088,cz-.017],
-          [cy+.086,w,.092,cz-.017],[cy+.126,w*.79,.058,cz]],null,leather,cloth,{boxiness:.57});
-        for (const side of backpack ? [-1,1] : [1]) {
-          mesh.panel(0,[[.005,.020,.012,.124,backpack ? side*.13 : .15],
-            [.20,.022,.014,.134,backpack ? side*.105 : .023],
-            [.36,.024,.016,.119,backpack ? side*.108 : -.065],
-            [.47,.022,.057,.046,backpack ? side*.115 : -.115]],null,leather,cloth,{boxiness:.5});
-        }
-      } else if (detail === "stripes" || detail === "belt") {
-        const y = detail === "belt" ? .04 : .27;
-        const radius = detail === "belt" ? .177 : .183;
-        mesh.panel(0,[[y,radius,.14,-.014],[y+.044,radius+.009,.148,-.016]],
-          null,detail === "belt" ? "#56483d" : "#e4d7a2",cloth,{sides:26});
-      } else {
-        const fur = detail === "shearling";
-        const scarfColor = fur ? "#dfcdb0" : "#c18566";
-        mesh.panel(0,[[.403,.187,.134],[.448,.192,.14],[.486,.143,.122],[.512,.086,.088]],
-          null,scarfColor,fur ? fleece : cloth,{wrinkles:.09});
-        if (!fur) mesh.panel(-.09,[[.125,.035,.012,.138],[.263,.043,.018,.137],
-          [.427,.041,.023,.118]],null,scarfColor,cloth,{boxiness:.68,frayedHem:.024});
-      }
-      if (padded && detail === "shearling") {
-        mesh.panel(0,[[-.155,.187,.117,-.015],[-.127,.202,.126,-.012],[-.095,.198,.126,-.012]],
-          null,"#dfcdb0",fleece,{frayedHem:.02});
-      }
-      if (padded) {
-        // Thick shoulder yoke wraps across the back as well as over both arms.
-        mesh.panel(0,[[.345,.203,.146,-.025],[.375,.235,.154,-.03],[.438,.254,.156,-.032],
-          [.471,.229,.14,-.029],[.494,.154,.107,-.017]],null,"#685a46",cloth,{wrinkles:.048});
-      }
-      if (style === "workVest") {
-        for (const [y,rx,rz] of [[.135,.158,.121],[.34,.198,.144]]) {
-          mesh.panel(0,[[y,rx,rz,-.019],[y+.028,rx+.005,rz+.004,-.02]],null,"#baa988",cloth,{sides:24});
-        }
-      } else if (style === "overcoat") {
-        mesh.panel(0,[[.423,.15,.111,-.02],[.46,.136,.112],[.495,.108,.099,.009]],
-          null,"#8c6866",cloth,{wrinkles:.1});
-        mesh.panel(-.07,[[.168,.034,.01,.129],[.32,.047,.015,.115],[.45,.055,.018,.10]],
-          null,"#92716e",cloth,{boxiness:.4});
-      }
-      for (const side of [-1,1]) {
-        mesh.panel(0,[[.20,.008,.008,.111,side*.008],[.286,.021,.011,.115,side*.029],
-          [.365,.042,.016,.105,side*.059],[.438,.031,.023,.082,side*.069],
-          [.485,.018,.036,.038,side*.074]],null,lapel,cloth,{sides:10,boxiness:.45});
-      }
-      mesh.panel(-.097,[[.257,.052,.009,.103],[.269,.056,.013,.105],[.291,.055,.011,.107]],
-        null,lapel,cloth,{boxiness:.4});
-      mesh.panel(-.132,[[-.2,.012,.007,.029],[-.158,.032,.015,.038],[-.097,.05,.024,.041]],
-        null,coat,cloth,{wrinkles:.08});
-      mesh.panel(0,[[.452,.064,.06,.025],[.505,.071,.061,.041],[.555,.066,.059,.055]],
-        null,"#928979",plain);
-    }));
+  function makeOutfit(build: typeof coats[number], uniform: Uniform, headStyle: number) {
+    const {hair,face} = build;
+    const jacket = template("zombie jacket", uniform.jacket);
     const head = template("hollow-cheeked face", mesh => {
       const skull: Section[] = [
         [-.108,.048,.062,.032],[-.087,.077,.081,.027],[-.042,.093,.092,.019],
@@ -152,43 +75,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       mesh.panel(0,skull,null,hair,fleece,{start:Math.PI/2,span:Math.PI,sides:18});
       mesh.panel(0,[[.141,.106,.106,-.009],[.16,.104,.102,-.012],
         [.187,.079,.084,-.014],[.204,.037,.041,-.015],[.208,.005,.006,-.015]],null,hair,fleece);
-      if (uniform) {
-        uniform.headwear(mesh);
-      } else if (style === "hood") {
-        const hood: Section[] = [[-.094,.113,.092,-.005],[-.03,.143,.124,-.023],[.074,.146,.14,-.02],
-          [.158,.137,.134,-.026],[.202,.105,.115,-.027],[.232,.057,.074,-.021],[.24,.006,.013,-.012]];
-        mesh.panel(0,hood,null,coat,cloth,{start:.85,span:2*Math.PI-1.7,sides:28,wrinkles:.06});
-      } else if (padded) {
-        mesh.panel(0,[[.104,.126,.133,.003],[.114,.159,.168,.006],[.13,.154,.163,.006],
-          [.148,.131,.138,-.003],[.206,.119,.124,-.007],[.246,.077,.089,-.012],
-          [.257,.027,.037,-.012]],null,"#d1a34f",plain,{sides:24,wrinkles:.016});
-      } else if (style === "overcoat") {
-        if (headStyle === 1) {
-          mesh.panel(0,[[.085,.129,.135],[.115,.137,.144],[.167,.126,.132,-.01],
-            [.215,.091,.102,-.019],[.24,.037,.046,-.032]],null,"#5b635b",fleece,{wrinkles:.12});
-        } else if (headStyle === 2) {
-          mesh.panel(0,[[.066,.113,.113],[.092,.117,.118],[.119,.114,.117,-.004]],null,"#d1c6b4",cloth);
-        } else {
-          mesh.panel(0,[[-.16,.101,.091,-.019],[-.09,.12,.105,-.023],[.017,.125,.116,-.018],
-            [.122,.116,.113,-.012],[.173,.088,.089,-.014]],null,hair,fleece,
-            {start:.98,span:2*Math.PI-1.96,sides:22,wrinkles:.07,frayedHem:.04});
-        }
-      }
-      if (!uniform && padded && headStyle === 1) {
-        mesh.panel(0,[[.126,.15,.157],[.157,.135,.143,-.003]],null,"#474e4c",plain);
-        mesh.panel(0,[[.132,.038,.016,.146],[.157,.041,.022,.15],[.178,.031,.015,.145]],
-          null,"#ebdebb",plain,{boxiness:.46});
-      } else if (!uniform && padded && headStyle === 2) {
-        for (const side of [-1,1]) mesh.panel(side*.12, [[-.031,.025,.049],[.013,.038,.062],
-          [.069,.036,.058],[.124,.016,.042]],null,"#624f40",fleece);
-      } else if (!uniform && style === "hood" && headStyle === 1) {
-        mesh.panel(0,[[.108,.14,.14,-.012],[.134,.148,.144,-.015]],null,"#424749",cloth);
-        for (const side of [-1,1]) mesh.panel(side*.048,[[.09,.034,.015,.124],[.11,.042,.022,.13],
-          [.136,.039,.017,.127]],null,"#a3b8b2",plain,{boxiness:.49});
-      } else if (!uniform && style === "hood" && headStyle === 2) {
-        mesh.panel(0,[[-.089,.108,.119,.012],[-.054,.118,.123,.014],[-.014,.104,.113,.019]],
-          null,"#aaa492",cloth,{wrinkles:.10});
-      }
+      uniform.headwear(mesh);
       for (const side of [-1,1]) {
         mesh.panel(side*.105,[[-.026,.009,.01,-.01],[-.003,.016,.022,-.005],
           [.029,.017,.024,-.008],[.044,.008,.013,-.009]],null,"#998f7d",plain);
@@ -197,25 +84,14 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const sleeve = template("worn sleeve", mesh => {
       mesh.panel(0,[[-.297,.055,.052,.005],[-.264,.062,.062],[-.24,.058,.06],
         [-.204,.067,.067],[-.142,.073,.075,-.006],[-.07,.08,.079],
-        [-.012,.084,.085],[.032,.062,.06],[.055,.019,.023]],null,uniform?.sleeveColor ?? (style === "workVest" ? "#788184" : coat),cloth,{sides:20,wrinkles:.07,frayedHem:.035});
-      uniform?.sleeve(mesh);
-      if (detail === "stripes") {
-        mesh.panel(0,[[-.175,.076,.079,-.004],[-.141,.078,.081,-.005]],null,"#decca4",cloth);
-      }
+        [-.012,.084,.085],[.032,.062,.06],[.055,.019,.023]],null,uniform.sleeveColor,cloth,{sides:20,wrinkles:.07,frayedHem:.035});
+      uniform.sleeve(mesh);
     });
-    return {jacket,head,sleeve,build};
+    const shovel = uniform.shovel && template("snow shovel",uniform.shovel);
+    return {jacket,head,sleeve,build,shovel};
   }
 
   const [quilted, overcoat, vest, hood] = coats;
-  const outfits = {
-    runner: [makeOutfit(hood,"stripes",0), makeOutfit({...hood,coat:"#578987",face:undeadFace},"pack",1),
-      makeOutfit({...hood,coat:"#518477",face:broadFace},"scarf",2)],
-    walker: [makeOutfit(overcoat,"satchel",0), makeOutfit({...overcoat,coat:"#737b61",face:broadFace},"belt",1),
-      makeOutfit({...overcoat,coat:"#617183",face:undeadFace},"shearling",2)],
-    brute: [makeOutfit(quilted,"pack",0), makeOutfit(vest,"stripes",1),
-      makeOutfit({...vest,coat:"#8f764d",face:narrowFace},"shearling",2)],
-  };
-
   function forearm(closed: boolean) {
     return template(closed ? "forearm and loose fist" : "forearm and reaching hand", mesh => {
       mesh.panel(0,[[-.253,.034,.029,.012],[-.214,.034,.032,.006],[-.154,.046,.039],
@@ -252,7 +128,6 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     });
     return { thigh, shin };
   }
-  const ordinaryTrousers = makeTrousers("#696a61");
   function makeKit(uniform: Uniform, build: typeof coats[number], headStyle: number) {
     return {
       hockeyStick: uniform.hockeyStick,
@@ -262,16 +137,28 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       forearm: uniform.forearm && template("padded glove and sleeve", uniform.forearm),
     };
   }
-  const musicianKits = new Map<BandMember["role"], ReturnType<typeof makeKit>>();
-  function bandKit(role:BandMember["role"]) {
-    let kit=musicianKits.get(role);
-    if (!kit) {
-      const member=bandMembers.find(m=>m.role===role)!;
-      kit=makeKit(musicianUniform(member),hood,0);
-      musicianKits.set(role,kit);
-    }
-    return kit;
-  }
+  const civilians = {
+    runner: [
+      makeOutfit(hood,courier(0),0),
+      makeOutfit({...hood,face:undeadFace},courier(1),1),
+      makeOutfit({...hood,face:broadFace},courier(2),2),
+    ],
+    walker: [
+      makeOutfit(overcoat,groundskeeper(0),0),
+      makeOutfit({...overcoat,face:broadFace},groundskeeper(1),1),
+      makeOutfit({...overcoat,face:undeadFace},groundskeeper(2),2),
+    ],
+    brute: [
+      makeOutfit(quilted,builder(0),0),
+      makeOutfit(vest,builder(1),1),
+      makeOutfit({...vest,face:narrowFace},builder(2),2),
+    ],
+  };
+  const civilianTrousers = {
+    runner: makeTrousers(courier(0).trousers),
+    walker: makeTrousers(groundskeeper(0).trousers),
+    brute: makeTrousers(builder(0).trousers),
+  };
   let sports: ReturnType<typeof riderGear> | undefined;
   const kits = {
     skater: makeKit(uniforms.skater,hood,1),
@@ -295,17 +182,50 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     mesh.panel(0,[[.061,.012,.042],[.083,.009,.057,.009],[.24,.008,.047,.015],
       [.32,.006,.029,.026],[.39,.003,.003,.044]],null,"#dbe6e8",plain,{boxiness:.8});
   });
+  const flare = CreateSphere("zombie muzzle flash",{diameter:1,segments:5},scene);
+  const flareMaterial = material(scene,"#ffe5a0","zombie muzzle flame");
+  flareMaterial.emissiveColor.set(1,.76,.32);
+  flare.material = flareMaterial;
+  flare.isVisible = false;
+  const gunParts = new Map<"ak" | "pistol",{meshes:Mesh[];tip:Vector3}>();
+  function mountGun(weapon: "ak" | "pistol", hand: TransformNode) {
+    let parts = gunParts.get(weapon);
+    if (!parts) {
+      const {root,tip} = createWeaponModel(scene,null,()=>{},weapon);
+      parts = {tip,meshes:root.getChildMeshes().filter((mesh): mesh is Mesh => "createInstance" in mesh)};
+      root.setEnabled(false);
+      gunParts.set(weapon,parts);
+    }
+    const mount = new TransformNode("zombie gun grip",scene);
+    mount.parent = hand;
+    mount.position.set(0,-.335,.055);
+    mount.rotation.x = 1.53;
+    for (const part of parts.meshes) {
+      const instance = part.createInstance(part.name);
+      instance.parent = mount;
+      instance.isPickable = false;
+      cast(instance);
+    }
+    const flash = flare.createInstance("zombie muzzle flame");
+    flash.parent = mount;
+    flash.position.copyFrom(parts.tip);
+    flash.position.z += .10;
+    flash.scaling.set(.17,.17,.30);
+    flash.isPickable = false;
+    flash.setEnabled(false);
+    return {mount,flash,tip:parts.tip};
+  }
   const stickTemplate = template("taped hockey stick", drawStick);
 
   return (zombie: Zombie, crowdSeed: number) => {
     const variant = Math.abs(zombie.id);
-    const choices = outfits[zombie.kind];
+    const choices = civilians[zombie.kind];
     const individual = zombieVariation(zombie.id, crowdSeed);
     const profession = zombie.ride ?? zombieProfession(zombie.kind, individual);
-    const kit = zombie.musician ? bandKit(zombie.musician) : profession && kits[profession];
+    const kit = profession && kits[profession];
     const look = kit?.look ?? choices[individual.jacket];
     const headMesh = kit?.look.head ?? choices[individual.head].head;
-    const { thigh, shin } = kit?.trousers ?? ordinaryTrousers;
+    const { thigh, shin } = kit?.trousers ?? civilianTrousers[zombie.kind];
     const { build } = look;
     const running = zombie.kind === "runner";
     const heavy = zombie.kind === "brute";
@@ -336,7 +256,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       const knee = attach(shin,hip,0,-.394,0);
       const ankle = attach(kit?.boot ?? boot,knee,0,-.356,0);
       for (const joint of [hip,knee,ankle]) joint.rotationQuaternion = Quaternion.Identity();
-      const reaching = zombie.kind === "walker" && side === individual.side;
+      const reaching = !look.shovel && kit !== kits.police && zombie.kind === "walker" && side === individual.side;
       const shoulder = attach(look.sleeve,torso,side*(heavy ? .211 : .193),.421,-.005);
       const elbow = attach(kit?.forearm ?? (reaching ? reachHand : fist),shoulder,0,-.28,0);
       // Twist around the hanging forearm's own axis, then flex the elbow.
@@ -346,6 +266,10 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       if (side > 0) elbow.scaling.x = -1;
       return {side,hip,knee,ankle,shoulder,elbow,reaching,palmTurn, shoulderAge: Infinity, shoulderAngle: 0, plantedAt: Vector3.Zero(), target:Vector3.Zero(), sole:Quaternion.Identity()};
     });
+    const gun = zombieGun(profession || undefined,zombie.id,crowdSeed);
+    const swingSide = gun ? -individual.side : individual.side;
+    const firearm = gun ? mountGun(gun,limbs[individual.side < 0 ? 0 : 1].elbow) : undefined;
+    let firedAt = -Infinity;
     const chef = kit === kits.chef;
     if (chef) {
       const hand = limbs[individual.side < 0 ? 0 : 1].elbow;
@@ -354,14 +278,17 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     }
     const stick = kit?.hockeyStick ? attach(stickTemplate,torso,0,0,0) : undefined;
     const rider = zombie.ride && riderPose(zombie.ride,sports ??= riderGear(scene,cast),root,torso,head,limbs,individual.phase,riderTrack);
+    const shovel = look.shovel && attach(look.shovel,torso,0,0,0);
+    const heldTool = stick ?? shovel;
     const poseStick = stick && hockeyStickPose(stick,limbs);
+    const poseShovel = shovel && carryShovelPose(shovel,limbs);
     const drag = zombie.kind === "walker" ? Number(individual.side > 0) : undefined;
     const gait = createGait(undefined,{
       legLength:.75*heightScale,
       halfWidth:(heavy ? .136 : .097)*widthScale*individual.stanceWidth,
       strideScale:build.stride*heightScale*(running ? .85 + .15*individual.stride : individual.stride),
-      liftScale:running ? .80 + .16 * (individual.lift - 1) : build.lift*individual.lift, stepOffset:individual.stepOffset*(running ? .35 : 1),
-      phase:individual.phase, dragFoot:drag, walkStance:heavy ? .65 : undefined, runStance:.34,
+      liftScale:running ? .26 + .09 * (individual.lift - 1) : build.lift*individual.lift, stepOffset:individual.stepOffset*(running ? .35 : 1),
+      phase:individual.phase, dragFoot:drag, walkStance:heavy ? .65 : undefined, runStance:.27,
     });
     const solveLeg = legSolver(.394,.356);
     const pose = { x:zombie.x, z:zombie.z };
@@ -389,6 +316,10 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const chestCenter = new Vector3(0,.35,0), chestWorld = Vector3.Zero();
     const boundsMin = Vector3.Zero(), boundsMax = Vector3.Zero();
     return {
+      fire(time:number) { if (!body && firearm) firedAt = time; },
+      muzzle() {
+        if (firearm) return Vector3.TransformCoordinates(firearm.tip,firearm.mount.computeWorldMatrix(true));
+      },
       chestContact(heading: number) {
         if (body) return;
         Vector3.TransformCoordinatesToRef(chestCenter,torso.computeWorldMatrix(true),chestWorld);
@@ -445,7 +376,6 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         targeted = active;
       },
       fall(time: number) {
-        if (zombie.droppedStick) stick?.setEnabled(false);
         this.setTargeted(false);
         if (body) return;
         if (lastTime === undefined) this.update(time, () => {});
@@ -454,13 +384,19 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         const elevation = zombie.hitElevation ?? 0;
         const impact = new Vector3(Math.sin(angle) * Math.cos(elevation), Math.sin(elevation), Math.cos(angle) * Math.cos(elevation));
         const side = (zombie.hitOffset ?? 0) * Math.cos(angle - zombie.facing);
-        stick?.setParent(limbs[1].elbow, true);
+        heldTool?.setParent(limbs[1].elbow, true);
         rider?.fall();
         body = createRagdoll(root, torso, head, limbs, travel, impact, side, heightAt, zombie.hitZone);
         rider?.afterFall();
       },
       get falling() { return body !== undefined; },
       update(time: number, onLand: (x: number,z: number,angle: number) => void, alpha = 1, attackAhead = 0, shoveLag = 0) {
+        const shotAge = time-firedAt;
+        const recoil = Math.max(0,1-shotAge/.15);
+        if (firearm) {
+          firearm.flash.setEnabled(!body && shotAge < .075);
+          firearm.mount.rotation.x = 1.53 - .11*recoil;
+        }
         // Fallen zombies leave the simulation, so finish the same hit flash on the render clock.
         const remaining = fallStart === undefined ? zombie.flash : zombie.flash - (time - fallStart);
         const pulse = Math.max(0, Math.min(1, (remaining - .07) / .15));
@@ -539,6 +475,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         const resting = zombie.restingGroup !== undefined && !zombie.soundTarget;
         const feet = push ? gait.retreat(pose,heading,shoveAge,push,individual.side)
           : gait.update(pose,heading,dt,running && !resting,false,grade);
+        const sprint = running ? gait.runBlend * gait.movement : 0;
         const phase = gait.phase*Math.PI*2;
         const sway = Math.sin(phase)*gait.movement;
         const support = heavy || push ? gait.supportSide : 0;
@@ -564,9 +501,10 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           const heel = .095 * heightScale, toe = .187 * heightScale;
           const heelY = heightAt(fx - heel*forwardX, fz - heel*forwardZ);
           const toeY = heightAt(fx + toe*forwardX, fz + toe*forwardZ);
-          const pitch = foot.pitch - Math.atan2(toeY - heelY, toe + heel);
-          const pivot = foot.pitch > 0 ? toe : -heel;
-          const rollForward = pivot * (1 - Math.cos(foot.pitch)) + .082 * heightScale * Math.sin(foot.pitch);
+          const bootRoll = foot.pitch * (1 - .50*sprint);
+          const pitch = bootRoll - Math.atan2(toeY - heelY, toe + heel);
+          const pivot = bootRoll > 0 ? toe : -heel;
+          const rollForward = pivot * (1 - Math.cos(bootRoll)) + .082 * heightScale * Math.sin(bootRoll);
           const dx = fx + forwardX*rollForward - pose.x, dz = fz + forwardZ*rollForward - pose.z;
           const soleY = Math.max(heelY - heel*Math.sin(pitch), toeY + toe*Math.sin(pitch));
           limb.target.set((dx*cos-dz*sin)/heightScale,
@@ -586,18 +524,24 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           }
         }
         const supported = Number.isFinite(plantedLimit);
+        // Keep a soft support knee as the heel rises, so toe-off does not lift the whole torso.
+        const cruisingHip = .80;
+        // A shove can begin mid-stride with both boots airborne. Their reach still
+        // limits the hips, but neither boot provides a standing height yet.
+        if (push && !Number.isFinite(preferredSupport)) preferredSupport = pelvisHeight;
+        if (supported) preferredSupport -= sprint*Math.max(0, preferredSupport-cruisingHip);
+        landingHeight -= sprint*Math.max(0, landingHeight-cruisingHip);
         const recoilDrop = .025*jolt + .047*rebound + .105 * buckle + .17 * Math.hypot(pitch,roll);
         const hipY = supported
           ? walkingPelvisHeight(pelvisHeight, preferredSupport - recoilDrop, plantedLimit, dt, gait.runBlend)
-          : gait.airborneHeight(takeoffHeight, landingHeight - recoilDrop, .75);
+          : gait.airborneHeight(takeoffHeight, landingHeight - recoilDrop, .75*(1-.80*sprint));
         if (supported) takeoffHeight = hipY;
         pelvisHeight = hipY;
         torso.position.y = hipY+.028;
         torso.position.x = shiftX;
         torso.position.z = shiftZ;
-        const sprint = running ? gait.runBlend * gait.movement : 0;
         const drive = Math.cos(phase);
-        const sprintLean = sprint * (.29 + .035 * Math.cos(2 * phase));
+        const sprintLean = sprint * (.29 + .012 * Math.cos(2 * phase));
         torso.rotation.set(build.lean + individual.lean + .021 * drive * gait.movement + sprintLean,
           .073 * sway - .17 * drive * sprint,
           leanSide * (drag !== undefined ? .11 : .02) + (heavy ? -.095 * support : .034 * individual.sway * sway));
@@ -618,13 +562,16 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           hip.position.y = hipY;
           const foot = feet[side < 0 ? 0 : 1];
           solveLeg(hip.position,limb.target,limb.sole,upright,hip,knee,ankle,
-            running ? foot.heading - heading : 0,foot.swing,gait.runBlend);
+            running ? foot.heading - heading : 0,foot.swing,gait.runBlend*(1-.55*sprint));
           const beat = side * drive * gait.movement * individual.armSwing;
           let upperPitch: number, elbowPitch: number;
-          if (running) {
-            // Drive the opposite elbow behind the ribs as the forward knee rises.
-            upperPitch = -.23 - .14 * sprint - (.88 + .37 * sprint) * beat;
-            elbowPitch = -.94 - .39 * sprint - (.25 + .22 * sprint) * beat;
+          if (running && side === swingSide) {
+            upperPitch = -.23 - .12*sprint - (.38 + .13*sprint)*beat;
+            elbowPitch = -.94 - .18*sprint - .16*beat;
+          } else if (running) {
+            // Let this arm hang under the shoulder even as the chest leans into the run.
+            upperPitch = -build.lean - individual.lean - sprintLean - .08*beat;
+            elbowPitch = -.18 - .045*beat;
           } else if (limb.reaching) {
             upperPitch = -1.60 - .09 * beat;
             elbowPitch = -.17 - .055 * beat;
@@ -632,13 +579,19 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
             upperPitch = (heavy ? -.19 : -.23) - (heavy ? .24 : .18) * beat;
             elbowPitch = heavy ? -.16 : -.21;
           }
+          const armedHand = gun && side === individual.side;
+          if (armedHand) {
+            const aim = Math.max(recoil, Math.min(1,(zombie.gunAim ?? 0)/.56));
+            upperPitch = -.48 - .60*aim - .12*beat*(1-aim);
+            elbowPitch = -.30 - .16*aim - .14*recoil;
+          }
           shoulder.rotation.set(upperPitch + side * .11 * rock - .12*Math.tanh(bendSpeed.x/7), -side*(limb.reaching ? .12 : .035),
-            side*((heavy ? .13 : .055) + .16 * sprint) - .10*Math.tanh(bendSpeed.z/7));
-          if (push && !stick) {
+            side*((heavy ? .13 : .055) + (armedHand ? .16 : .08) * sprint) - .10*Math.tanh(bendSpeed.z/7));
+          if (push && !heldTool) {
             shoulder.rotation.z += side*(.55*jolt + .23*rebound);
             shoulder.rotation.x -= .27*jolt;
           }
-          if (!stick && (windup || strike)) {
+          if (!heldTool && (windup || strike)) {
             const lead = side === strikingSide;
             // Blend from the actual gait, so a moving attacker keeps its opposite arm in stride.
             if (lead || heavy) {
@@ -665,9 +618,10 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
             shoulder.position.z = -.005;
           }
           Quaternion.RotationYawPitchRollToRef(0, elbowPitch - Math.abs(pitch)*.29, 0, elbow.rotationQuaternion!);
-          elbow.rotationQuaternion!.multiplyInPlace(limb.palmTurn);
+          if (!armedHand) elbow.rotationQuaternion!.multiplyInPlace(limb.palmTurn);
         }
         poseStick?.(windup, strike, sway);
+        poseShovel?.(sway);
         return true;
       },
       freezeBody() {

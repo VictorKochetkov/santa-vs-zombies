@@ -1,5 +1,6 @@
+import { tr } from "./locale.ts";
 import { paneCenter,paneHeight,topRadius,bottomRadius } from "./lamp-glass";
-import { concertStage } from "./concert-stage";
+import { parkFence } from "./park-fence";
 import { flyDebris, createSnowDebris } from "./snow-debris";
 import { hotdogTrailer } from "./hotdog-trailer";
 import { lightReindeer, holidaySleigh, lanternDecoration } from "./holiday-decor";
@@ -237,7 +238,7 @@ function parkMap(scene:Scene) {
   g.fillStyle="#174641"; g.fillRect(0,0,512,480);
   g.strokeStyle="#c8b17f";g.lineWidth=7;g.strokeRect(12,12,488,456);
   g.textAlign="center";g.fillStyle="#fff0cf";g.font="bold 44px sans-serif";
-  g.fillText("ГОРОДСКОЙ",256,79);g.fillText("ПАРК",256,131);
+  g.fillText(tr("ГОРОДСКОЙ", "CITY"),256,79);g.fillText(tr("ПАРК", "PARK"),256,131);
   g.fillStyle="#a6c4ac";g.fillRect(43,160,426,258);
   g.strokeStyle="#fcf1d8";g.lineWidth=17;
   for(const z of [226,359]){g.beginPath();g.moveTo(44,z);g.lineTo(467,z);g.stroke();}
@@ -295,7 +296,9 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
   const postal = postboxSign(scene);
   return (origin:Point,root:TransformNode) => {
     const cell=chunkAt(origin),items=parkFixtures(cell);
+    if (!items.length) return;
     const solid=new Batch(),lit=new Batch();
+    parkFence(cell,solid);
     for(const item of items) {
       if(item.kind==="lamp") {
         const panes=new Batch();
@@ -307,10 +310,6 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
       else if (item.kind==="reindeer" || item.kind==="fawn") lightReindeer(item,solid,lit);
       else if (item.kind==="sleigh") holidaySleigh(item,solid,lit);
       else if (item.kind === "hotdogTrailer") hotdogTrailer(item,solid,lit,signs[2],root);
-      else if (item.kind === "bandstand") {
-        concertStage(item,root,paint,glow,cast,effects.bandAlarm);
-        pointTo(items[0],item,"Сцена",solid,root);
-      }
       else if (item.kind === "kiosk") kiosk(item, solid, lit, signs, root);
       else if (item.kind === "carousel") {
         const ride=carousel(item,solid,lit,root,paint);
@@ -352,7 +351,7 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
       const site=parkSite(cell), plaza=plazaCenter(cell);
       const target=site ?? plaza ?? items.find(item=>item.kind==="carousel");
       if (target) {
-        const label=site ? {kiosk:"Киоск",parking:"Парковка",rink:"Хоккейная коробка",roundRink:"Круглый каток"}[site.kind] : plaza ? "Площадь" : "Карусель";
+        const label=site ? {kiosk:tr("Киоск", "Kiosk"),parking:tr("Парковка", "Parking"),rink:tr("Хоккейная коробка", "Hockey rink"),roundRink:tr("Круглый каток", "Round rink")}[site.kind] : plaza ? tr("Площадь", "Plaza") : tr("Карусель", "Carousel");
         const post=target.x < origin.x ? items[1] : items[0];
         pointTo(post,target,label,solid,root);
       }

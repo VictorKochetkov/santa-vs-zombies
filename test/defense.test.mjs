@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Defense, pursuitRadius } from "../src/defense.ts";
+import { zombieGun, zombieProfession, zombieVariation } from "../src/zombie-variation.ts";
 import { weapons } from "../src/weapons.ts";
 import { randomGenerator } from "../src/world.ts";
 
@@ -10,19 +11,23 @@ function game() {
   match.start();
   return match;
 }
-test("later waves continue spawning with bounded live population",()=>{
+test("the next attack counts down and starts while the previous wave is still alive",()=>{
   const match = game();
-  for (let frame=0;frame<60*230;frame++) {
+  const shown = [];
+  for (let frame=0; frame<60*30 && !match.zombies.some(z=>z.waveMember===2); frame++) {
     match.health = 100;
     match.step(1/60,standing);
+    if (match.wave===1 && match.breakSeconds!==undefined) {
+      assert.equal(match.zombies.filter(z=>z.waveMember===1).length,4);
+      if (shown.at(-1)!==match.breakSeconds) shown.push(match.breakSeconds);
+    }
   }
-  assert.equal(match.phase,"playing");
-  assert.ok(match.wave > 10);
-  const chasers = match.zombies.filter(z => z.restingGroup === undefined);
-  assert.equal(chasers.length,16);
-  match.zombies.length = 0;
-  for (let frame=0;frame<120;frame++) match.step(1/60,standing);
-  assert.ok(match.zombies.length > 0);
+  assert.ok(shown[0]>=6 && shown[0]<=9);
+  assert.ok(shown.every((n,i)=>!i || shown[i-1]===n+1));
+  assert.equal(shown.at(-1),1);
+  assert.equal(match.breakSeconds,undefined);
+  assert.ok(match.zombies.some(z=>z.waveMember===1));
+  assert.ok(match.zombies.some(z=>z.waveMember===2));
 });
 test("Santa can run sideways, shoot where aimed and reload",()=>{
   const match = game();
@@ -59,7 +64,14 @@ test("the horde follows Santa far beyond the starting clearing in all directions
       match.step(1/60,{move,fire:false});
     }
     assert.ok(match.player.x*move.x + match.player.z*move.z > 140);
-    assert.ok(match.zombies.some(z=> Math.hypot(z.x-match.player.x,z.z-match.player.z)<14));
+    // Santa may cross this distance during the break between two waves.
+    let metHorde = false;
+    for (let frame=0; frame<60*45 && !metHorde; frame++) {
+      match.health = 100;
+      match.step(1/60,{move,fire:false});
+      metHorde = match.zombies.some(z=>z.waveMember && Math.hypot(z.x-match.player.x,z.z-match.player.z)<14);
+    }
+    assert.ok(metHorde);
     assert.ok(match.zombies.filter(z => z.restingGroup === undefined).every(z=> Math.hypot(z.x-match.player.x,z.z-match.player.z)<pursuitRadius+.1));
     assert.equal(match.kills,0);
   }
@@ -99,11 +111,11 @@ test("the first wave teaches all three silhouettes with distinct speeds and hit 
     target.start();
     target.zombies.push({...z, x:0, z:4, speed:0});
     let hits = 0;
-    for (let frame=0; frame<120 && !target.kills; frame++) {
+    for (let frame=0; frame<240 && !target.kills; frame++) {
       if (target.step(1/60, {...standing,aim:0,fire:true})?.hit) hits++;
     }
     assert.equal(target.kills,1);
-    assert.equal(hits, {runner:2,walker:3,brute:7}[z.kind]);
+    assert.equal(hits, {runner:2,walker:3,brute:14}[z.kind]);
   }
   const speeds = kind => arrivals.filter(z => z.kind===kind).map(z => z.speed);
   assert.ok(Math.max(...speeds("walker")) < Math.min(...speeds("brute")));
@@ -149,7 +161,8 @@ test("Santa accelerates, reverses and brakes over several steps", () => {
 });
 
 test("a runner builds speed and redirects without snapping its velocity", () => {
-  const match = new Defense(()=>true, Math.random, ()=>false);
+  // Keep this runner unarmed so aiming cannot interrupt the measured stride.
+  const match = new Defense(()=>true, ()=>.42, ()=>false);
   match.start();
   const runner = {kind:"runner",id:2,x:0,z:-14,speed:3.17,health:2,facing:0,flash:0};
   match.zombies.push(runner);
@@ -304,8 +317,6 @@ test("profession-specific drops can be collected once", async () => {
   const { zombieProfession, zombieVariation } = await import("../src/zombie-variation.ts");
   const outcomes = new Map();
   const doctorDrops = new Set();
-  const fireDrops = new Set();
-  const hockeyDrops = new Set();
   for (let id = 100; id < 280; id++) {
     for (const kind of ["runner", "walker", "brute"]) {
       const match = game();
@@ -314,25 +325,6 @@ test("profession-specific drops can be collected once", async () => {
       match.zombies = [target];
       match.step(.15, {...standing, aim:0, fire:true});
       assert.equal(target.health, 0);
-      const [axe] = match.droppedAxes;
-      if (profession === "firefighter") fireDrops.add(!!axe);
-      else assert.equal(axe, undefined);
-      if (axe) {
-        Object.assign(match.player, axe);
-        match.step(.01, standing);
-        assert.equal(match.hasAxe, true);
-        assert.equal(match.droppedAxes.size, 0);
-      }
-      const [stick] = match.droppedSticks;
-      if (profession === "hockeyPlayer") hockeyDrops.add(!!stick);
-      else assert.equal(stick, undefined);
-      if (stick) {
-        Object.assign(match.player, stick);
-        match.step(.01, standing);
-        assert.equal(match.hasStick, true);
-        assert.equal(match.meleeWeapon, undefined);
-        assert.equal(match.droppedSticks.size, 0);
-      }
       const [kit] = match.droppedMedkits;
       if (profession === "doctor") doctorDrops.add(!!kit);
       else assert.equal(kit, undefined);
@@ -341,7 +333,7 @@ test("profession-specific drops can be collected once", async () => {
         match.step(.01, standing);
         assert.ok(match.droppedMedkits.has(kit));
         match.health = id % 2 ? 31 : 90;
-        const expected = Math.min(100, match.health + 32);
+        const expected = Math.min(100, match.health + 28);
         match.step(.01, standing);
         match.step(.01, standing);
         assert.equal(match.health, expected);
@@ -356,15 +348,13 @@ test("profession-specific drops can be collected once", async () => {
         Object.assign(match.player, drop);
         match.step(.01, standing);
         match.step(.01, standing);
-        assert.equal(drop.weapon,profession === "soldier" ? "ak" : "pistol");
+        assert.equal(drop.weapon,zombieGun(profession,id,match.crowdSeed));
         assert.equal(match.spareMagazines, before + Number(drop.weapon === "pistol"));
         assert.equal(match.droppedMagazines.size, 0);
         Object.assign(match.player, {x:0,z:0});
       }
     }
   }
-  assert.deepEqual(fireDrops, new Set([true,false]));
-  assert.deepEqual(hockeyDrops, new Set([true,false]));
   assert.deepEqual(doctorDrops, new Set([true,false]));
   for (const profession of ["police","soldier"]) assert.deepEqual(outcomes.get(profession), new Set([true,false]));
   for (const other of [undefined,"chef","doctor","firefighter","hockeyPlayer"]) assert.deepEqual(outcomes.get(other), new Set([false]));
@@ -413,7 +403,7 @@ test("each weapon builds burst spread and settles during a pause", () => {
   }
 });
 
-test("dry weapons fall back in priority order, and resupply restores the MP5", () => {
+test("dry weapons fall back in priority order, and resupply restores the MPX", () => {
   const match = game();
   for (const weapon of ["mp5","shotgun","ak"]) {
     match.weaponDrop = {...match.player,weapon};
@@ -433,48 +423,15 @@ test("dry weapons fall back in priority order, and resupply restores the MP5", (
   assert.equal(match.ammo,weapons.mp5.capacity);
 });
 
-test("an empty gun falls back to the collected stick until ammunition is found", () => {
+test("an empty firearm stays equipped and cannot damage a nearby zombie", () => {
   const match = game();
-  const fire = {...standing, aim:0, fire:true};
   match.ammo = match.spareMagazines = 0;
-  assert.equal(match.step(.01, fire), undefined);
-  match.hasStick = true;
-  const target = (id, z) => ({id,kind:"walker",x:0,z,health:1,speed:0,facing:0,flash:0});
-  const close = target(500,1.3), behind = target(501,-1.2), far = target(502,3);
-  match.zombies = [behind, far, close];
-  const hit = match.step(.01, fire);
-  assert.equal(hit.weapon, "stick");
-  assert.equal(hit.killed, close);
-  assert.equal(match.step(.01, fire), undefined);
-  assert.equal(match.step(.6, fire).hit, false);
-  assert.equal(match.ammo, 0);
-  match.droppedMagazines.add({...match.player,weapon:"pistol"});
-  match.step(.01, standing);
-  assert.equal(match.meleeWeapon, undefined);
-  const loaded = match.step(1.5, fire);
-  assert.equal(loaded.weapon, "pistol");
-  assert.equal(match.hasStick, true);
-});
-
-test("a collected axe can be selected with a loaded pistol and also works as a fallback", () => {
-  const match = game();
-  match.droppedAxes.add({...match.player});
-  match.step(.01, standing);
-  match.cycleWeapon();
-  assert.equal(match.meleeWeapon, "axe");
-  const target = {id:700,kind:"brute",x:0,z:1.2,health:3,speed:0,facing:0,flash:0};
+  const target = {id:700,kind:"walker",x:0,z:1.2,health:1,speed:0,facing:0,flash:0};
   match.zombies = [target];
-  const ammo = match.ammo;
-  const attack = {...standing, aim:0, fire:true};
-  assert.equal(match.step(.01,attack).weapon,"axe");
-  assert.equal(target.health,1);
-  assert.equal(match.step(.3,attack),undefined);
-  assert.equal(match.step(.51,attack).killed,target);
-  assert.equal(match.ammo,ammo);
   match.cycleWeapon();
-  assert.equal(match.meleeWeapon,undefined);
-  match.ammo = match.spareMagazines = 0;
-  assert.equal(match.meleeWeapon,"axe");
+  assert.equal(match.step(.01,{...standing,aim:0,fire:true}),undefined);
+  assert.equal(target.health,1);
+  assert.equal(match.weapon,"pistol");
 });
 
 test("the park shotgun fires a single shell across several targets, then cycles its pump", () => {
@@ -528,4 +485,43 @@ test("marked ammo stays with its weapon before pickup and while carrying another
   assert.equal(match.reserveRounds,90);
   match.cycleWeapon();
   assert.equal(match.reserveRounds,60);
+});
+
+test("armed zombies telegraph infrequent shots that can miss or hit cover", () => {
+  function simulate(role, weapon, roll, cover, burstSize=1) {
+    const match = new Defense(p => !cover || Math.abs(p.z-3)>.32, () => roll, () => false);
+    match.start();
+    match.crowdSeed = 21;
+    const kind = role === "police" ? "walker" : "runner";
+    let id = 1;
+    while (id < 1000 && (zombieProfession(kind,zombieVariation(id,21)) !== role ||
+      zombieGun(role,id,21) !== weapon)) id++;
+    assert.ok(id < 1000);
+    const zombie = {id,kind,x:0,z:6,health:3,maxHealth:3,speed:0,facing:Math.PI,flash:0};
+    match.zombies = [zombie];
+    let aimingFrames = 0;
+    const frames = [];
+    for (let frame=0; frame<900; frame++) {
+      match.step(1/60,standing);
+      if (zombie.gunAim !== undefined) aimingFrames++;
+      for (const shot of match.enemyShots.splice(0)) {
+        assert.equal(shot.weapon,weapon);
+        if (frames.length % burstSize === 0) assert.ok(aimingFrames >= 49);
+        aimingFrames = 0;
+        frames.push(frame);
+      }
+    }
+    assert.ok(frames.length >= burstSize*2);
+    for (let i=1;i<frames.length;i++) {
+      const seconds = (frames[i]-frames[i-1])/60;
+      const expected = i % burstSize === 0 ? 3 + 2*roll + .85 : .18;
+      assert.ok(Math.abs(seconds - expected) < .05);
+    }
+    return match.health;
+  }
+  assert.equal(simulate("police","pistol",.5,false),76);
+  assert.equal(simulate("soldier","ak",.98,false),100);
+  assert.equal(simulate("soldier","ak",.22,false,2),100);
+  assert.equal(simulate("soldier","ak",.08,false,3),100);
+  assert.equal(simulate("soldier","pistol",.5,true),100);
 });

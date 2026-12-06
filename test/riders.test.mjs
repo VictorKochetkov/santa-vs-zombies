@@ -5,17 +5,20 @@ import { parkSite } from "../src/park-layout.ts";
 import { Waves } from "../src/waves.ts";
 import { randomGenerator } from "../src/world.ts";
 
-test("the second and later waves admit both mounted runners through walkable entrances", () => {
+test("skiers debut in wave five and cyclists in wave eight", () => {
   const waves = new Waves(randomGenerator(41));
   const origin = {x:0,z:0};
   waves.begin(origin);
-  const packs = [[],[],[],[]];
-  while (waves.number<=3) {
+  const packs = Array.from({length:10}, () => []);
+  while (waves.number<=9) {
     const wave=waves.number;
     const entry=waves.next(1/60,origin,origin,true,point=>point.x>=-30);
     if(entry?.ride) packs[wave].push(entry.ride);
   }
-  assert.deepEqual(packs,[[],[],["skier","cyclist"],["skier","cyclist"]]);
+  for (let wave=1; wave<=9; wave++) {
+    const expected = wave < 5 ? [] : wave < 8 ? ["skier"] : ["skier","cyclist"];
+    assert.deepEqual(packs[wave], expected);
+  }
 });
 
 function chase(dodge) {

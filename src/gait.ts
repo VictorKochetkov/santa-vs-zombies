@@ -29,7 +29,7 @@ export function walkingPelvisHeight(previous: number, preferred: number, reachab
 
 function stepAt(phase: number, stance: number, running: number) {
   const heelStrike = 0.24 - running * 0.13;
-  const pushOff = 0.57 + running * 0.46;
+  const pushOff = 0.57 + running * 0.26;
   if (phase < stance) {
     const contact = phase / stance;
     const heel = Math.max(0, 1 - contact / 0.30);
@@ -41,7 +41,7 @@ function stepAt(phase: number, stance: number, running: number) {
   const t = (phase - stance) / (1 - stance);
   const arc = Math.sin(Math.PI * t);
   // After toe-off the heel comes up behind the runner before the knee drives forward.
-  const lift = .047 * arc ** 2 * (1.22 - .44 * t) + running * .19 * arc * (1.5 - t);
+  const lift = .047 * arc ** 2 * (1.22 - .44 * t) + running * .145 * arc * (1.5 - t);
   // Release the toe early. By the time the swing foot passes the planted foot it is nearly level.
   const unroll = Math.min(1, t / .60);
   const pitch = pushOff * (1 - unroll) * (1 - unroll * (1 - running)) - heelStrike * t;
@@ -61,13 +61,13 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
   let flightProgress = 0;
   let flightRise = 0;
 
-  let lastStrafe: Point | undefined;
+  let lastDirection: Point | undefined;
   let doubleSupport = 0;
   let previousStance = profile.walkStance ?? walkStance;
   let cutLoad = 0;
   let cut: {
     outer: number; time: number; duration: number; plantTime: number; startPhase: number;
-    start: Foot[]; goals: Point[]; exit: Point; heading: number;
+    start: Foot[]; goals: Point[]; exit: Point; heading: number; lateral: boolean;
   } | undefined;
 
   function turnStep(point: Point, angle: number, dt: number) {
@@ -89,8 +89,8 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       const duration = outside ? turn.plantTime : turn.duration - delay;
       const progress = duration > 0 ? Math.max(0, Math.min(1, (turn.time - delay) / duration)) : 1;
       if (!outside && turn.time < turn.duration * .8) {
-        const lane = -outerSign * (width + legLength * .23);
-        const lead = legLength * .29;
+        const lane = -outerSign * (width + (turn.lateral ? legLength*.23 : 0));
+        const lead = legLength * (turn.lateral ? .29 : .14);
         goal.x = point.x + cos * lane + turn.exit.x * lead;
         goal.z = point.z - sin * lane + turn.exit.z * lead;
       }
@@ -256,7 +256,7 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       // At low speeds shorten the stride so the boot can still clear a snowdrift in one step.
       const slope = Math.max(-0.65, Math.min(0.65, grade));
       const walkCycle = (1.05 + 0.24 * Math.min(1, speed / 1.45)) * (1 - 0.40 * Math.abs(slope));
-      const runCycle = 1.62 + 0.52 * Math.max(0, Math.min(1, (speed - 2.4) / 1.2));
+      const runCycle = 2.15 + 0.52 * Math.max(0, Math.min(1, (speed - 2.4) / 1.2));
       const standingFraction = profile.walkStance ?? walkStance;
       doubleSupport = Math.max(0, doubleSupport - distance / (legLength * .72));
       const regularStance = standingFraction + ((profile.runStance ?? runStance) - standingFraction) * runBlend;
@@ -278,7 +278,10 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       const cos = Math.cos(angle);
       const across = profile.lateralSteps && moving ? Math.abs((dx * cos - dz * sin) / distance) : 0;
       const preferredCycle = (walkCycle + (runCycle - walkCycle) * runBlend) * (profile.strideScale ?? 1);
-      const cycleDistance = Math.min(preferredCycle, excursion / (stance * .5 + .045)) * (1 - .22 * across) * (1 - .22 * doubleSupport);
+      // Sideways steps have less room between the boots, especially while aiming across a turn.
+      const sidestep = Math.max(0, (across-.5)*2);
+      const cycleDistance = Math.min(preferredCycle, excursion / (stance * .5 + .045))
+        * (1 - (.22 - .10*runBlend)*across - .20*runBlend*sidestep) * (1 - .22*doubleSupport);
       phase = moving ? (phase + distance / cycleDistance) % 1 : phase;
       flightProgress = 0;
       flightRise = 0;
@@ -289,8 +292,12 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
         const exit = { x:wish.x / wishLength, z:wish.z / wishLength };
         const aimX = Math.cos(aim), aimZ = -Math.sin(aim);
         const lateral = exit.x * aimX + exit.z * aimZ;
-        if (lastStrafe && Math.abs(lateral) > .65 && exit.x * lastStrafe.x + exit.z * lastStrafe.z < -.65) {
-          const outer = lateral < 0 ? 1 : 0;
+        if (lastDirection && exit.x * lastDirection.x + exit.z * lastDirection.z < -.65) {
+          // A fore/aft reversal needs a braking plant too. Catch the body on the boot
+          // farther along the old path, then place the free boot toward the new exit.
+          const sideCut = Math.abs(lateral) > .65;
+          const leadingBoot = (feet[1].x-feet[0].x)*lastDirection.x + (feet[1].z-feet[0].z)*lastDirection.z;
+          const outer = sideCut ? Number(lateral < 0) : Number(leadingBoot > 0);
           const boot = feet[outer];
           const side = outer === 0 ? -1 : 1;
           const goals = feet.map(f => ({ x:f.x, z:f.z }));
@@ -299,11 +306,11 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
           }
           const braking = vx * exit.x + vz * exit.z < 0;
           cut = { outer, time:0, startPhase:phase, duration:braking ? .21 : .155, plantTime:boot.planted ? 0 : braking ? .085 : .06,
-            start:feet.map(f => ({ ...f })), goals, exit, heading:aim + 1.04 * lateral };
+            start:feet.map(f => ({ ...f })), goals, exit, lateral:sideCut, heading:sideCut ? aim+1.04*lateral : angle };
           recovery = undefined;
-          lastStrafe = undefined;
+          lastDirection = undefined;
         } else if (speed > 1.65) {
-          lastStrafe = Math.abs(vx * aimX + vz * aimZ) > .65 ? { x:vx, z:vz } : undefined;
+          lastDirection = { x:vx, z:vz };
         }
       }
       if (!runRequested || resting) cut = undefined;
@@ -312,7 +319,7 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
         return feet;
       }
       cutLoad = 0;
-      if (resting || !runRequested || movement < .16) lastStrafe = undefined;
+      if (resting || !runRequested || movement < .16) lastDirection = undefined;
       if (!moving) {
         for (const foot of feet) { foot.stanceProgress = .5; foot.swing = 0; }
         support *= Math.exp(-delta * 9);
@@ -327,7 +334,7 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
       feet.forEach((foot, index) => {
         const dragging = index === profile.dragFoot;
         // Open the lanes before setting down a side step. The support boot keeps its anchor.
-        const lane = footLanes[index] + (index === 0 ? -1 : 1) * legLength * .26 * across;
+        const lane = footLanes[index] + (index === 0 ? -1 : 1) * legLength * (.26+.04*runBlend) * across;
         const neutralX = point.x + cos * lane;
         const neutralZ = point.z - sin * lane;
         const footPhase = (phase + index * (0.5 + (profile.stepOffset ?? 0))) % 1;
@@ -345,8 +352,17 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
         // throughout the swing. When steering, the unplanted boot can redirect toward the new path.
         const untilContact = footPhase < stance ? -footPhase : 1 - footPhase;
         const landingOffset = (stance * .5 + untilContact) * cycleDistance + travelBias + (dragging ? -limpOffset : limpOffset);
-        const candidateX = neutralX + dx / distance * landingOffset;
-        const candidateZ = neutralZ + dz / distance * landingOffset;
+        let candidateX = neutralX + dx / distance * landingOffset;
+        let candidateZ = neutralZ + dz / distance * landingOffset;
+        // A wide sideways lane already contributes to the lead of the outer foot.
+        // Keep its touchdown within reach of the hip predicted at heel strike.
+        if (sidestep > 0) {
+          const leadX = cos*(lane-footLanes[index]) + dx/distance*(stance*.5*cycleDistance + travelBias);
+          const leadZ = -sin*(lane-footLanes[index]) + dz/distance*(stance*.5*cycleDistance + travelBias);
+          const excess = sidestep*runBlend*Math.max(0, 1-legLength*.35/Math.max(.001,Math.hypot(leadX,leadZ)));
+          candidateX -= leadX*excess;
+          candidateZ -= leadZ*excess;
+        }
         if (restarting && !foot.planted) {
           foot.anchor.x = foot.x;
           foot.anchor.z = foot.z;
@@ -370,7 +386,10 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
             foot.landing.z = candidateZ;
           } else {
             // Redirect early in the swing. Near contact the boot commits to its foothold.
-            const steer = (1 - Math.exp(-delta * 14)) * (1 - step.swing);
+            const walkSteer = (1 - Math.exp(-delta * 14)) * (1 - step.swing);
+            const runSteer = (1 - Math.exp(-delta * 35)) * Math.min(1, (1-step.swing)*6);
+            const correction = Math.hypot(candidateX-foot.landing.x, candidateZ-foot.landing.z);
+            const steer = Math.min(walkSteer + (runSteer-walkSteer)*runBlend, 5*delta/Math.max(.001,correction));
             foot.landing.x += (candidateX - foot.landing.x) * steer;
             foot.landing.z += (candidateZ - foot.landing.z) * steer;
           }

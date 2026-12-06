@@ -32,6 +32,11 @@ export function zombieVariation(id: number, crowdSeed: number) {
   };
 }
 
+export function zombieGun(profession: string | undefined, id: number, seed: number): "pistol" | "ak" | undefined {
+  if (profession === "police") return "pistol";
+  if (profession === "soldier") return chunkSeed(id,seed,1687) % 3 === 0 ? "pistol" : "ak";
+}
+
 const professions = {
   runner: ["chef", "soldier"], walker: ["police", "doctor", "clown"], brute: ["firefighter", "hockeyPlayer", "bearMascot"],
 } as const;

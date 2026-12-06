@@ -60,7 +60,8 @@ export class ParkPaving extends MaterialPluginBase {
         vec2 d = parkGrid(vec2(town.x-parkBend(town.y),town.y-${crossOffset.toFixed(1)}));
         float edge = min(abs(d.x)-${avenueWidth},abs(d.y)-${sidePathWidth});
         vec2 district = floor((town + ${half}) / ${period});
-        bool plaza = mod(district.x - 2.*district.y + 2., ${plazaSpacing.toFixed(1)}) < .5;
+        bool forest = vParkSite.x > 6.5;
+        bool plaza = !forest && mod(district.x - 2.*district.y + 2., ${plazaSpacing.toFixed(1)}) < .5;
         vec2 plazaLocal = town - district * ${period} - vec2(0., ${plazaOffset});
         float plazaR = length(plazaLocal);
         float plazaEdge = plazaR - ${plazaRadius};
@@ -75,7 +76,7 @@ export class ParkPaving extends MaterialPluginBase {
         }
         if (plaza) edge = min(edge, plazaEdge);
         float grain = sin(town.x*5.7+town.y*2.7)*sin(town.y*3.8-town.x*2.2);
-        float paving = 1.-smoothstep(-.07,.08,edge+.07*grain);
+        float paving = forest ? 0. : 1.-smoothstep(-.07,.08,edge+.07*grain);
         vec2 tile = abs(d.x)-${avenueWidth} < abs(d.y)-${sidePathWidth}
           ? vec2(town.x-parkBend(town.y),town.y) : town.yx;
         tile /= vec2(.64,.36);
@@ -148,7 +149,7 @@ export class ParkPaving extends MaterialPluginBase {
         vec2 lampD = parkGrid(vec2(town.x-parkBend(rowZ),town.y-(${lampRow})));
         float lampR = length(vec2(abs(lampD.x)-${lampOffset},lampD.y));
         float lamplight = exp(-lampR*lampR*.14);
-        if (woodland) lamplight=0.;
+        if (woodland || forest) lamplight=0.;
         if (carPark) {
           vec2 l=siteLocal+vec2(9.85,8.65),r=siteLocal-vec2(9.85,8.65);
           lamplight=exp(-.14*min(dot(l,l),dot(r,r)));

@@ -1,3 +1,4 @@
+import { tr } from "./locale.ts";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { CreateCylinderVertexData } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
@@ -23,8 +24,8 @@ export function postboxSign(scene: Scene) {
   g.strokeRect(7,7,242,242);
   g.strokeRect(75,38,106,65);
   g.beginPath(); g.moveTo(75,39); g.lineTo(128,78); g.lineTo(181,39); g.stroke();
-  g.textAlign = "center"; g.font = "bold 46px Georgia, serif"; g.fillText("ПОЧТА",128,169);
-  g.font = "bold 29px sans-serif"; g.fillText("САНТЫ",128,213);
+  g.textAlign = "center"; g.font = "bold 46px Georgia, serif"; g.fillText(tr("ПОЧТА", "SANTA’S"),128,169);
+  g.font = "bold 29px sans-serif"; g.fillText(tr("САНТЫ", "MAIL"),128,213);
   tex.update(); sign.diffuseTexture = tex; sign.emissiveColor.set(.19,.16,.12);
   return sign;
 }

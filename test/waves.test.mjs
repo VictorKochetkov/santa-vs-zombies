@@ -17,21 +17,21 @@ test("a wave has nearby scouts, a denser main group, then a gap before the next 
       if (point) entries.push({ ...point, time });
     }
     assert.equal(waves.number, 2);
-    assert.equal(entries.length, 7);
+    assert.equal(entries.length, 4);
     const [first, second] = entries;
     assert.ok(Math.hypot(first.x - second.x, first.z - second.z) < 2);
     assert.ok(second.time - first.time > .7);
-    assert.ok(entries[5].time - entries[3].time < 1.0);
+    assert.ok(entries[3].time - entries[2].time < .5);
     assert.ok(time - entries.at(-1).time >= 6);
     assert.ok(entries.every(p => Math.hypot(p.x, p.z) >= 12));
   }
 });
 
-test("blocked arrivals and full crowds do not stall waves or build up a backlog", () => {
+test("blocked entrances do not stall waves or build up a backlog", () => {
   const waves = new Waves(randomGenerator(19));
   waves.begin(origin);
   for (let frame=0; frame<3000; frame++) {
-    assert.equal(waves.next(1/60, origin, origin, frame % 2 === 0, () => false), undefined);
+    assert.equal(waves.next(1/60, origin, origin, true, () => false), undefined);
   }
   assert.ok(waves.number >= 3);
   const arrivals = [];
@@ -43,5 +43,16 @@ test("blocked arrivals and full crowds do not stall waves or build up a backlog"
     }
   }
   assert.ok(arrivals.length > 3);
-  assert.ok(arrivals.slice(1).every((time,i) => time - arrivals[i] > 10));
+  assert.ok(arrivals.slice(1).every((time,i) => time - arrivals[i] >= 10));
+});
+
+
+test("a full crowd holds its next arrival until a place opens", () => {
+  const waves = new Waves(randomGenerator(19));
+  waves.begin(origin);
+  for (let i=0; i<1800; i++) waves.next(1/60, origin, origin, false, () => true);
+  assert.equal(waves.pending, 4);
+  let arrivals = 0;
+  for (let i=0; i<30; i++) if (waves.next(1/60, origin, origin, true, () => true)) arrivals++;
+  assert.equal(arrivals, 1);
 });

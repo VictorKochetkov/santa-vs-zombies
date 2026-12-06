@@ -75,7 +75,7 @@ function terrain(root: TransformNode, chunk: WorldChunk, surface: StandardMateri
   const ground = new Mesh("snow and frozen soil", root.getScene());
   data.applyToMesh(ground);
   const cell=chunkAt(chunk.origin), district=parkDistrict(cell), site=parkSite(cell);
-  const code=district==="woodland" ? 5 : district==="lot" ? 4 : site ? {roundRink:6,rink:1,parking:2,kiosk:3}[site.kind] : 0;
+  const code=district==="forest" ? 7 : district==="woodland" ? 5 : district==="lot" ? 4 : site ? {roundRink:6,rink:1,parking:2,kiosk:3}[site.kind] : 0;
   const siteData = new Float32Array(edge * edge * 3);
   if (code) {
     for (let i=0;i<siteData.length;i+=3) {

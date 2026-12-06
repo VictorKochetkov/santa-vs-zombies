@@ -6,9 +6,8 @@ import type {Point} from "./world";
 
 export type HeroState = ReturnType<Defense["playerState"]>;
 type Snapshot = {
-  players:Record<string,HeroState>; zombies:Zombie[]; kills:number; wave:number; seed:number; over:boolean;
-  band?: Defense["band"];
-  drops:{ammoCrate?:AmmoPickup;weaponDrop?:Defense["weaponDrop"];sticks:Point[];axes:Point[];medkits:Point[];magazines:AmmoPickup[]};
+  players:Record<string,HeroState>; zombies:Zombie[]; kills:number; wave:number; pending:number; seed:number; over:boolean; won?:boolean;
+  drops:{ammoCrate?:AmmoPickup;weaponDrop?:Defense["weaponDrop"];medkits:Point[];magazines:AmmoPickup[]};
   breaks?:[string,Point & {y:number}][];
   treeFalls?:TreeFall[];
   parkActions?:ParkAction[];
@@ -25,6 +24,7 @@ export class Coop {
   socket?:WebSocket;
   id="";
   heroes:Record<string,HeroState>={};
+  previousHeroes:Record<string,HeroState>={};
   lastSnapshot=0;
   countdown=0;
   reload=false;
@@ -40,11 +40,12 @@ export class Coop {
     socket.onmessage=event=>{
       const data=JSON.parse(event.data);
       if(data.room){this.id=data.id;onJoin(data.room,data.cars??[],data.broken??[],data.treeFalls??[]);return;}
+      this.previousHeroes=this.heroes;
       this.heroes=data.players;
       this.lastSnapshot=performance.now();
       receive(data);
     };
-    socket.onclose=()=>{this.socket=undefined;this.heroes={};closed();};
+    socket.onclose=()=>{this.socket=undefined;this.heroes={};this.previousHeroes={};closed();};
   }
   send(dt:number,move:Point,aim:number,fire:boolean,pitch:number){
     this.countdown-=dt;
@@ -57,21 +58,19 @@ export class Coop {
     const local=s.players[this.id];
     if(!local)return;
     game.applyPlayer(local);
-    game.phase=s.over?"lost":"playing";
-    game.applyWave(s.wave,s.seed);
+    game.phase=s.won?"won":s.over?"lost":"playing";
+    game.applyWave(s.wave,s.seed,s.pending);
     game.kills=s.kills;
-    game.band=s.band;
     const old=new Map(game.zombies.map(z=>[z.id,z]));
     game.zombies=s.zombies.map(z=>{
       const prev=old.get(z.id);
       if(!prev)return z;
       const previous={x:prev.x,z:prev.z,facing:prev.facing};
       // Models retain a reference to their zombie throughout its life.
-      for(const field of ["push","stumble","soundTarget","restingGroup","attack"] as const) delete prev[field];
+      for(const field of ["push","stumble","soundTarget","restingGroup","attack","gunAim"] as const) delete prev[field];
       return Object.assign(prev,z,{previous});
     });
     game.ammoCrate=s.drops.ammoCrate; game.weaponDrop=s.drops.weaponDrop;
-    syncDrops(game.droppedSticks,s.drops.sticks); syncDrops(game.droppedAxes,s.drops.axes);
     syncDrops(game.droppedMedkits,s.drops.medkits); syncDrops(game.droppedMagazines,s.drops.magazines);
   }
 }

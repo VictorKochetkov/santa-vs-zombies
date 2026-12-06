@@ -1,9 +1,10 @@
+import { campaignTotal } from "./waves";
+import { tr } from "./locale.ts";
+import { createMinimap } from "./minimap";
 import { handRecoverAt } from "./shove";
 import { activateParkObject, isActive, nearbyParkObject, type ParkAction } from "./park-actions";
 import { createParkEffects, engineIdle, honk } from "./park-effects";
 import { Coop } from "./coop";
-import { createFireAxe } from "./axe-model";
-import { createStick } from "./stick-model";
 import { CreatePickingRay, Ray } from "@babylonjs/core/Culling/ray";
 import { createBloodSpray } from "./blood-spray";
 import { createBloodTracks } from "./blood-tracks";
@@ -33,7 +34,7 @@ import { createWinterScenery } from "./scenery";
 import { createSnowDust } from "./snow-dust";
 import { createSnow } from "./snow";
 import { chunksNear, distanceSquared, SpatialIndex, WinterWorld, type Point, type Tree } from "./world";
-import { santaStart, blocksPassage, fixtureSearchRadius, heightAt, parkFixtures, parkDistrict, parkTree, type ParkedCar, type ParkFixture } from "./park-layout";
+import { santaStart, blocksPassage, fixtureSearchRadius, heightAt, parkFixtures, woodedCell, parkTree, type ParkedCar, type ParkFixture } from "./park-layout";
 import { fieldWeapons, weapons, type WeaponId } from "./weapons";
 import { createWeaponModel } from "./rifle";
 import { Defense, pursuitRadius, type Shot, type TraceShot, type Zombie } from "./defense";
@@ -50,7 +51,7 @@ function readRecord() {
   try { return Number(localStorage.getItem(recordKey)) || 0; } catch { return 0; }
 }
 function clock(seconds: number) {
-  return Math.floor(seconds/60) + " мин " + Math.floor(seconds%60) + " с";
+  return Math.floor(seconds/60) + tr(" мин ", " min ") + Math.floor(seconds%60) + tr(" с", " s");
 }
 
 function start() {
@@ -60,13 +61,21 @@ function start() {
   scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true;
   scene.clearColor = new Color4(.32,.39,.53,1);
   const light = createWinterLight(scene);
-  const world = new WinterWorld(parkTree,cell=>parkDistrict(cell)==="woodland");
+  const world = new WinterWorld(parkTree,woodedCell);
   const lampLights = [0,1].map(i => {
     const lamp = new PointLight("nearest park lantern "+i,Vector3.Zero(),scene);
     lamp.diffuse.set(1,.66,.34); lamp.specular.set(.55,.38,.16);
     lamp.range=8.5; lamp.intensity=.55; lamp.falloffType=Light.FALLOFF_STANDARD;
     return lamp;
   });
+  const muzzleLight = new PointLight("gunfire", Vector3.Zero(), scene);
+  muzzleLight.diffuse.set(1, .64, .29);
+  muzzleLight.specular.set(1, .81, .48);
+  muzzleLight.falloffType = Light.FALLOFF_STANDARD;
+  muzzleLight.renderPriority = 1;
+  muzzleLight.setEnabled(false);
+  let muzzleLitAt = -Infinity;
+  let muzzlePeak = 0;
   const treeDamage=new TreeDamage();
   const snowmen = new FixtureDamage();
   let fixtures = new SpatialIndex<ParkFixture>(3);
@@ -88,12 +97,13 @@ function start() {
   const remotePlayers = new Map<string,ReturnType<typeof createPlayer>>();
   const invite = el<HTMLButtonElement>("invite");
   const roomParam = () => new URL(location.href).searchParams.get("room");
-  if(roomParam()) coopButton.textContent = "Войти в комнату";
+  if(roomParam()) coopButton.textContent = tr("Войти в комнату", "Join room");
   invite.onclick = async () => {
-    try { await navigator.clipboard.writeText(location.href); invite.textContent="Ссылка скопирована"; }
-    catch { window.prompt("Ссылка для друзей",location.href); }
+    try { await navigator.clipboard.writeText(location.href); invite.textContent=tr("Ссылка скопирована", "Link copied"); }
+    catch { window.prompt(tr("Ссылка для друзей", "Invite link"),location.href); }
   };
   const previousStep = {...game.player};
+  const drawMinimap = createMinimap(document.querySelector<HTMLCanvasElement>("#minimap")!);
   const renderedPlayer = {...game.player};
   let paused = false, ready = false, best = readRecord(), time = 0, accumulator = 0;
   let audio: AudioContext | undefined;
@@ -111,11 +121,7 @@ function start() {
   const reloadAudio = createReloadAudio();
   const music = createWaveMusic();
   const stepSound = createSnowFootsteps();
-  const axeTemplate = createFireAxe(scene);
-  axeTemplate.setEnabled(false);
-  const stickTemplate = createStick(scene);
-  stickTemplate.setEnabled(false);
-  const avatar = createPlayer(scene,contact => { footprints.stamp(contact,time); stepSound(contact); },light.cast,stickTemplate.clone("Santa hockey stick"),axeTemplate.clone("Santa fire axe"));
+  const avatar = createPlayer(scene,contact => { footprints.stamp(contact,time); stepSound(contact); },light.cast);
   const view = cameraView(0);
   const offset = new Vector3(view.offset.x,view.offset.y,view.offset.z);
   const offsetHorizontal = Math.hypot(offset.x, offset.z) / offset.length();
@@ -125,7 +131,7 @@ function start() {
   scene.activeCamera = camera;
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
   camera.minZ = .1; camera.maxZ = 200;
-  const parkEffects = createParkEffects(scene,snowmen,()=>game.band);
+  const parkEffects = createParkEffects(scene,snowmen);
   const engines=engineIdle();
   document.addEventListener("visibilitychange",()=>{ if (document.hidden) engines.stop(); });
   window.addEventListener("blur",engines.stop);
@@ -208,10 +214,6 @@ function start() {
     mp5:createAmmoModel(scene,"mp5"), shotgun:createAmmoModel(scene,"shotgun"),
   };
   const syncMagazines = dropRenderer((drop: Point & {weapon: WeaponId}) => ammoModels[drop.weapon]);
-  stickTemplate.rotation.z = Math.PI / 2;
-  axeTemplate.rotation.z = Math.PI / 2;
-  const syncAxes = dropRenderer(() => axeTemplate, .08);
-  const syncSticks = dropRenderer(() => stickTemplate, .08);
   const medkitTemplate = createDroppedMedkit(scene);
   const syncMedkits = dropRenderer(() => medkitTemplate);
   const weaponModels = fieldWeapons.map(id => {
@@ -286,15 +288,22 @@ function start() {
   }
   const shots: {shot: Shot; time: number}[] = [];
   function showShot(shot: Shot, firedAt: number, local = true) {
-    if (shot.weapon !== "stick" && shot.weapon !== "axe") playShot(audio, shot.weapon, firedAt);
+    playShot(audio, shot.weapon, firedAt);
     if (playing()) {
       if(local) confirmShot(shot);
       if (shot.hit) voices.impact(audio, shot.to, shot.killed, game.player, view.right);
     }
-    if (shot.weapon === "stick" || shot.weapon === "axe") return;
-    for (const impact of shot.pellets ?? [shot]) {
-      const from = impact.muzzle ? new Vector3(impact.muzzle.x, impact.muzzle.y, impact.muzzle.z) : local ? avatar.muzzle() : new Vector3(shot.from.x,heightAt(shot.from.x,shot.from.z)+1.2,shot.from.z);
+    const zombieMuzzle = shot.shooterZombieId === undefined ? undefined : models.get(shot.shooterZombieId)?.muzzle();
+    const impacts = shot.pellets ?? [shot];
+    for (const impact of impacts) {
+      const from = zombieMuzzle ?? (impact.muzzle ? new Vector3(impact.muzzle.x, impact.muzzle.y, impact.muzzle.z) : local ? avatar.muzzle() : new Vector3(shot.from.x,heightAt(shot.from.x,shot.from.z)+1.2,shot.from.z));
       const to = new Vector3(impact.to.x, impact.to.y ?? (heightAt(impact.to.x, impact.to.z) + 1.2), impact.to.z);
+      if (impact === impacts[0]) {
+        muzzleLight.position.copyFrom(from);
+        muzzlePeak = shot.weapon === "shotgun" ? 5 : shot.weapon === "ak" ? 4 : 3;
+        muzzleLight.range = 3 + muzzlePeak;
+        muzzleLitAt = firedAt;
+      }
       if (impact.hit) spray.burst(from, to, firedAt);
       const forward = (to.x-from.x)*(to.x-impact.from.x) + (to.z-from.z)*(to.z-impact.from.z);
       if (forward > 0) {
@@ -327,15 +336,11 @@ function start() {
     input.reset();
     screen();
   }
-  function equippedWeapon() { return game.meleeWeapon ?? game.weapon; }
-  let announcedWeapon: ReturnType<typeof equippedWeapon> | undefined;
-  let noticeUntil = 0;
   let depletedName = "";
   let depletedUntil = 0;
   function screen() {
     const mode = paused ? "paused" : game.phase;
     if (mode !== "playing") {
-      announcedWeapon = undefined;
       depletedUntil = 0;
       voices.stop();
       music.stop(mode !== "paused");
@@ -349,26 +354,26 @@ function start() {
     document.querySelector<HTMLElement>(".topstats")!.hidden = mode === "ready";
     heroStatus.hidden = mode !== "playing";
     el("pause").hidden = mode !== "playing";
-    if (mode === "lost") {
+    if (mode === "lost" || mode === "won") {
       if (game.kills > best) {
         best = game.kills;
         try { localStorage.setItem(recordKey,String(best)); } catch { /* Record remains available for this session. */ }
       }
-      el("headline").textContent = "Игра окончена";
-      el("description").textContent = "Время игры · " + clock(game.elapsed) + " · Зомби побеждено: " + game.kills;
+      el("headline").textContent = mode === "won" ? tr("Победа! Все волны отбиты", "Victory! You survived every wave") : tr("Игра окончена", "Game over");
+      el("description").textContent = tr("Время игры · ", "Time survived · ") + clock(game.elapsed) + tr(" · Зомби побеждено: ", " · Zombies defeated: ") + game.kills;
     } else if (mode === "paused") {
-      el("headline").textContent = "Пауза";
-      el("description").textContent = "Время игры · " + clock(game.elapsed);
+      el("headline").textContent = tr("Пауза", "Pause");
+      el("description").textContent = tr("Время игры · ", "Time survived · ") + clock(game.elapsed);
     }
-    el("action-text").textContent = mode === "paused" ? "Продолжить" : mode === "lost" ? "Ещё раз" : "Начать игру";
+    el("action-text").textContent = mode === "paused" ? tr("Продолжить", "Resume") : (mode === "lost" || mode === "won") ? tr("Ещё раз", "Play again") : tr("Начать игру", "Start game");
     el("record").hidden = !best || mode === "paused";
-    el("record").textContent = "Рекорд по числу убитых · " + best;
+    el("record").textContent = tr("Рекорд по числу убитых · ", "Most zombies defeated · ") + best;
   }
   coopButton.onclick = () => {
     if (!ready || coop.connected) return;
     enableAudio();
     action.disabled = coopButton.disabled = true;
-    el("coop-status").textContent="Подключение…";
+    el("coop-status").textContent=tr("Подключение…", "Connecting…");
     coop.connect(roomParam(),(code,damage,broken,falls)=>{
       treeDamage.reset(falls);
       snowmen.reset(broken);
@@ -394,6 +399,10 @@ function start() {
       for(const [key,direction] of state.breaks ?? [])snowmen.break(key,direction);
       for(const fall of state.treeFalls ?? [])treeDamage.fell(fall,time);
       for(const {id,shot} of state.shots){
+        if (shot.shooterZombieId !== undefined) {
+          game.enemyShots.push(shot);
+          continue;
+        }
         showShot(shot,time,id===coop.id);
         for(const impact of shot.pellets??[shot]){
           if(impact.carHit)parkEffects.damage.record(impact.carHit);
@@ -408,9 +417,9 @@ function start() {
       remotePlayers.clear();
       clearZombieModels();
       game.phase="ready"; action.disabled=false; screen();
-      el("coop-status").textContent="Соединение закрыто. Проверьте ссылку или создайте новую комнату.";
+      el("coop-status").textContent=tr("Соединение закрыто. Проверьте ссылку или создайте новую комнату.", "Disconnected. Check the invite link or create a new room.");
       const url=new URL(location.href);url.searchParams.delete("room");history.replaceState(null,"",url);
-      coopButton.textContent="Создать комнату";
+      coopButton.textContent=tr("Создать комнату", "Create room");
       parkActions=[];
       treeDamage.reset();
       snowmen.reset();
@@ -419,11 +428,11 @@ function start() {
     });
   };
   action.onclick = () => {
-    if (coop.connected) { if(game.phase==="lost") {location.assign(location.pathname);} return; }
+    if (coop.connected) { if(game.phase==="lost" || game.phase==="won") {location.assign(location.pathname);} return; }
     if (!ready) return;
     enableAudio();
     if (paused) { togglePause(); return; }
-    if (game.phase === "lost") {
+    if (game.phase === "lost" || game.phase === "won") {
       clearZombieModels();
       blood.clear();
       parkActions=[];
@@ -519,12 +528,10 @@ function start() {
   const heroAmmo = el("hero-ammo");
   const loadedRounds = el("loaded-rounds");
   const ammoStock = el("ammo-stock");
-  const noticeIcon = document.getElementById("notice-icon")!;
   const heroStatus = el("hero-status");
   const reloadBar = el<HTMLProgressElement>("reload-progress");
-  const notice = el("weapon-notice");
-  const noticeWeapon = el("notice-weapon");
-  const noticeAmmo = el("notice-ammo");
+  const victoryProgress = el<HTMLProgressElement>("victory-progress");
+  victoryProgress.max = campaignTotal;
   function hud() {
     if (!heroStatus.hidden) {
       const anchor = projectAim(renderedPlayer, 2.12);
@@ -532,44 +539,34 @@ function start() {
       heroStatus.style.top = anchor.y + "px";
     }
     el<HTMLProgressElement>("hp").value = game.health;
+    const remaining = game.remainingToWin;
+    el("remaining-to-win").textContent = String(remaining);
+    victoryProgress.value = campaignTotal - remaining;
     el("kills").textContent = String(game.kills);
     const progress = game.reloadProgress;
     const { name, capacity } = weapons[game.weapon];
-    const meleeName = game.meleeWeapon === "axe" ? "Топор" : game.meleeWeapon === "stick" ? "Клюшка" : undefined;
     let warning = "";
-    if (!meleeName && !game.ammo) {
-      warning = progress !== undefined ? "Пусто · Перезарядка" : "Нет патронов";
+    if (!game.ammo) {
+      warning = progress !== undefined ? tr("Пусто · Перезарядка", "Empty · Reloading") : tr("Нет патронов", "Out of ammo");
     } else if (game.elapsed < depletedUntil) {
-      warning = depletedName + " · Нет патронов";
+      warning = depletedName + tr(" · Нет патронов", " · Out of ammo");
     }
     ammoWarning.hidden = !warning;
     if (ammoWarning.textContent !== warning) ammoWarning.textContent = warning;
-    notice.hidden = !playing() || game.elapsed >= noticeUntil || announcedWeapon !== equippedWeapon();
-    if (!notice.hidden) {
-      const title = meleeName ?? name;
-      const details = meleeName ? "Ближний бой" :
-        (progress !== undefined ? "Перезарядка · " : "") + "В магазине " + game.ammo + "/" + capacity + " · Запас " + game.reserveRounds;
-      if (noticeWeapon.textContent !== title) {
-        noticeWeapon.textContent = title;
-        noticeIcon.setAttribute("href", "#icon-" + equippedWeapon());
-      }
-      if (noticeAmmo.textContent !== details) noticeAmmo.textContent = details;
-    }
-    el("fire").textContent = game.meleeWeapon ? "Удар" : "Огонь";
-    const icon = "#icon-" + equippedWeapon();
+    const icon = "#icon-" + game.weapon;
     if (heroIcon.getAttribute("href") !== icon) {
       heroIcon.setAttribute("href", icon);
-      heroWeaponName.textContent = meleeName ?? name;
+      heroWeaponName.textContent = name;
     }
-    heroAmmo.hidden = !!meleeName || progress !== undefined;
+    heroAmmo.hidden = progress !== undefined;
     if (!heroAmmo.hidden) {
       const loaded = String(game.ammo);
-      const stock = "/" + capacity + (game.weapon === "shotgun" ? " · запас " + game.reserveRounds : " · ×" + game.spareMagazines);
+      const stock = "/" + capacity + (game.weapon === "shotgun" ? tr(" · запас ", " · reserve ") + game.reserveRounds : " · ×" + game.spareMagazines);
       if (loadedRounds.textContent !== loaded) loadedRounds.textContent = loaded;
       if (ammoStock.textContent !== stock) ammoStock.textContent = stock;
       loadedRounds.classList.toggle("low", game.ammo <= capacity * .25);
     }
-    reloadBar.hidden = !!meleeName || progress === undefined;
+    reloadBar.hidden = progress === undefined;
     reloadBar.value = progress ?? 0;
     document.querySelector<HTMLElement>(".damage")!.style.opacity = String(Math.max(0,game.hurt-.48)*1.6);
   }
@@ -635,7 +632,6 @@ function start() {
       while (accumulator >= 1/60 && game.phase === "playing") {
         Object.assign(previousStep,game.player);
         const aim = point ? Math.atan2(point.x-game.player.x, point.z-game.player.z) : undefined;
-        const beforeWeapon = equippedWeapon();
         const inserted = game.shellsInserted;
         const fired = game.step(1/60,{move,aim,fire:keys.fire,trace});
         if (fired?.depletedWeapon) {
@@ -643,10 +639,6 @@ function start() {
           depletedUntil = game.elapsed + 1.8;
         }
         if (game.ammo && weapons[game.weapon].name === depletedName) depletedUntil = 0;
-        if (equippedWeapon() !== beforeWeapon) {
-          announcedWeapon = equippedWeapon();
-          noticeUntil = game.elapsed + 2.5;
-        }
         if (game.shellsInserted !== inserted) reloadAudio.shell(audio);
         const firedAt = time - Math.max(0, accumulator - 1/60);
         if (fired) {
@@ -665,7 +657,7 @@ function start() {
         }
         accumulator -= 1/60;
       }
-      if (game.phase === "lost") screen();
+      if (game.phase === "lost" || game.phase === "won") screen();
     }
     const alpha = coop.connected ? Math.min(1,(performance.now()-coop.lastSnapshot)*.015) : game.phase === "playing" ? Math.min(1, accumulator*60) : 1;
     if (playing()) {
@@ -677,6 +669,7 @@ function start() {
     }
     const shoveLag = (1-alpha) * (coop.connected ? 1/15 : 1/60);
     frame(dt);
+    if (playing()) drawMinimap(renderedPlayer, game.facing, view, game.zombies);
     const zombies = game.phase === "ready" ? preview : game.zombies;
     for (const [id,model] of models) {
       if (model.falling) {
@@ -691,6 +684,7 @@ function start() {
     for (const zombie of zombies) {
       let model = models.get(zombie.id);
       if (!model) { model = makeZombie(zombie, game.crowdSeed); models.set(zombie.id,model); }
+      if (game.enemyShots.some(shot => shot.shooterZombieId === zombie.id)) model.fire(time);
       model.update(time,landInSnow,alpha,coop.connected && playing() ? Math.min(.067,(performance.now()-coop.lastSnapshot)/1000) : 0, shoveLag);
     }
     function contactFor(hero: {elapsed:number; shoveAt:number; shoveHeading:number; shoveTargetId?:number}) {
@@ -701,19 +695,25 @@ function start() {
     for (const [id,h] of Object.entries(coop.heroes)){
       if(id===coop.id || !h.health)continue;
       let model=remotePlayers.get(id);
-      if(!model){model=createPlayer(scene,()=>{},light.cast,stickTemplate.clone("partner stick"),axeTemplate.clone("partner axe"));remotePlayers.set(id,model);}
-      model.equip(h.weapon);model.update(h.player,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, undefined, 0, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h));
+      if(!model){model=createPlayer(scene,()=>{},light.cast);remotePlayers.set(id,model);}
+      const previous = coop.previousHeroes[id]?.player ?? h.player;
+      const position = {x:previous.x+(h.player.x-previous.x)*alpha, z:previous.z+(h.player.z-previous.z)*alpha};
+      model.equip(h.weapon);model.update(position,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h));
     }
     avatar.equip(game.weapon);
-    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.meleeWeapon,game.swingStrength,game.pump,move,game.elapsed-game.shoveAt-shoveLag,game.shoveHeading,contactFor(game));
-    const aimTarget = playing() && (game.meleeWeapon ? game.meleeTarget() : trace(game.player, game.facing, weapons[game.weapon].range).contact?.zombie);
+    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.pump,move,game.elapsed-game.shoveAt-shoveLag,game.shoveHeading,contactFor(game));
+    const aimTarget = playing() && trace(game.player, game.facing, weapons[game.weapon].range).contact?.zombie;
     drawReticle(cursor, !!aimTarget);
     if (playing()) {
       if (!document.hidden && document.hasFocus()) music.update(audio, game.player, game.zombies);
       voices.update(audio, dt, game.zombies, game.player, view.right);
       reloadAudio.update(audio, game.reloadProgress, game.weapon);
     }
+    for (const shot of game.enemyShots.splice(0)) showShot(shot,time,false);
     for (const fired of shots) showShot(fired.shot, fired.time);
+    const pulse = Math.max(0, 1 - Math.max(0, time - muzzleLitAt) / .095);
+    muzzleLight.intensity = muzzlePeak * pulse * pulse;
+    muzzleLight.setEnabled(pulse > 0);
     tracers.update(time, 2 * camera.orthoTop! / canvas.clientHeight);
     let visibleBars = 0;
     for (const zombie of zombies) {
@@ -723,7 +723,7 @@ function start() {
         let bar = healthBars.children.item(visibleBars) as HTMLProgressElement | null;
         if (!bar) {
           bar = document.createElement("progress");
-          bar.setAttribute("aria-label", "Здоровье зомби");
+          bar.setAttribute("aria-label", tr("Здоровье зомби", "Zombie health"));
           healthBars.append(bar);
         }
         const spot = projectAim(model.position, model.barHeight);
@@ -752,8 +752,6 @@ function start() {
     }
     updateAmmoLabels();
     syncMagazines(game.droppedMagazines);
-    syncAxes(game.droppedAxes);
-    syncSticks(game.droppedSticks);
     syncMedkits(game.droppedMedkits);
     const supply = game.ammoCrate;
     for (const [id, model] of Object.entries(ammoModels)) {
@@ -772,20 +770,22 @@ function start() {
     if(nearby) {
       const busy=parkActions.some(a=>a.x===nearby.x && a.z===nearby.z && isActive(a,parkTime));
       interactButton.disabled=busy;
-      interactLabel.textContent=busy ? "Гудок" : "Посигналить";
+      interactLabel.textContent=busy ? tr("Гудок", "Honking") : tr("Посигналить", "Honk");
     }
     spray.update(time);
     blood.update(time);
     impactSnow.update(time,1);
     footprints.update(time,1);
     light.update(.32,16.75,focus,camera.orthoRight!);
+    hud();
+    if (main.dataset.mode === "ready") return;
     if (!paused) snow(dt,.50,3.8,view);
-    hud(); scene.render();
+    scene.render();
   });
 }
 
 try { start(); } catch (error) {
-  el("action-text").textContent = "3D-графика недоступна";
-  el("description").textContent = "Для запуска игры включи WebGL в браузере.";
+  el("action-text").textContent = tr("3D-графика недоступна", "3D graphics unavailable");
+  el("description").textContent = tr("Для запуска игры включи WebGL в браузере.", "Enable WebGL in your browser to play.");
   console.error(error);
 }

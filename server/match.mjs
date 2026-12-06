@@ -4,7 +4,7 @@ import { CarDamage } from "../src/car-damage.ts";
 import { activateParkObject, isActive } from "../src/park-actions.ts";
 import { Defense } from "../src/defense.ts";
 import { WinterWorld, chunkSize, chunkAt, chunksNear, distanceSquared } from "../src/world.ts";
-import { santaStart, heightAt, parkDistrict, parkTree, parkFixtures, blocksPassage, fixtureSearchRadius } from "../src/park-layout.ts";
+import { santaStart, heightAt, woodedCell, parkTree, parkFixtures, blocksPassage, fixtureSearchRadius } from "../src/park-layout.ts";
 
 export const idle = () => ({move:{x:0,z:0},fire:false});
 export function inputFrom(data) {
@@ -37,7 +37,7 @@ export class Match {
     this.breaks=[];
     this.snowmen.changed=(key,direction)=>this.breaks.push([key,direction]);
     this.treeDamage=new TreeDamage();
-    this.forest=new WinterWorld(parkTree,cell=>parkDistrict(cell)==="woodland");
+    this.forest=new WinterWorld(parkTree,woodedCell);
     this.treeFalls=[];
     this.walkable = parkCollision(this.snowmen,this.treeDamage,this.forest);
     this.world = new Defense(this.walkable);
@@ -102,13 +102,13 @@ export class Match {
       }
     }
     this.world.advanceHorde(dt,live[0].input.move,team);
-    this.over = live.every(p=>!p.hero.health);
+    for (const shot of this.world.enemyShots.splice(0)) this.shots.push({id:"horde",shot});
+    this.over = this.world.phase === "won" || live.every(p=>!p.hero.health);
   }
   snapshot() {
     const w=this.world;
     return {players:Object.fromEntries([...this.players].map(([id,p])=>[id,p.hero.playerState()])),
-      breaks:this.breaks.splice(0), treeFalls:this.treeFalls.splice(0), parkActions:this.parkActions, zombies:w.zombies, band:w.band, kills:w.kills, wave:w.wave, seed:w.crowdSeed, over:this.over,
-      drops:{ammoCrate:w.ammoCrate,weaponDrop:w.weaponDrop,sticks:[...w.droppedSticks],
-        axes:[...w.droppedAxes],medkits:[...w.droppedMedkits],magazines:[...w.droppedMagazines]}, shots:this.shots.splice(0)};
+      breaks:this.breaks.splice(0), treeFalls:this.treeFalls.splice(0), parkActions:this.parkActions, zombies:w.zombies, kills:w.kills, wave:w.wave, pending:w.pendingArrivals, seed:w.crowdSeed, over:this.over, won:w.phase === "won",
+      drops:{ammoCrate:w.ammoCrate,weaponDrop:w.weaponDrop,medkits:[...w.droppedMedkits],magazines:[...w.droppedMagazines]}, shots:this.shots.splice(0)};
   }
 }

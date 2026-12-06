@@ -1,8 +1,8 @@
-import type { BandMember } from "./band-encounter";
 import { cloth, fleece, plain, type Outfit, type Section } from "./character-surface";
 
 type Uniform = {
   hockeyStick?: true;
+  shovel?: (mesh: Outfit) => void;
   sleeveColor: string;
   trousers: string;
   jacket: (mesh: Outfit) => void;
@@ -26,6 +26,114 @@ function jacket(mesh: Outfit, color: string, hem: number, full = false) {
 }
 
 const navy = "#304768", charcoal = "#343e43", linen = "#ebe6d3", brass = "#edc66a", lime = "#dfec64";
+export function courier(variant: number): Uniform {
+  const shell = ["#378f9d","#416cab","#328779"][variant];
+  const bag = ["#eb6354","#ef963e","#dd5064"][variant];
+  const trim = "#323e49";
+  return {
+    sleeveColor: shell, trousers: "#434b58",
+    jacket(mesh) {
+      jacket(mesh,shell,-.14);
+      // The insulated box stands above the shoulders and has a visible lid from overhead.
+      mesh.panel(0,[[-.035,.194,.126,-.239],[.006,.222,.145,-.245],
+        [.418,.222,.145,-.245],[.457,.216,.141,-.245]],null,bag,plain,{boxiness:.26});
+      mesh.panel(0,[[.402,.225,.149,-.245],[.435,.227,.15,-.245]],null,trim,plain,{boxiness:.26});
+      mesh.panel(0,[[.434,.229,.15,-.245],[.49,.227,.149,-.245],[.501,.211,.138,-.245]],
+        null,bag,plain,{boxiness:.25});
+      mesh.panel(0,[[.501,.079,.065,-.25],[.504,.079,.065,-.25]],null,linen,plain,{boxiness:.25});
+      for (const side of [-1,1]) mesh.panel(0,[[.01,.028,.02,.108,side*.12],
+        [.26,.034,.023,.121,side*.123],[.425,.033,.031,.087,side*.148],
+        [.476,.031,.097,-.02,side*.131]],null,trim,cloth);
+    },
+    headwear(mesh) {
+      mesh.panel(0,[[.096,.125,.129],[.14,.135,.137],[.199,.122,.125],
+        [.228,.072,.077]],null,shell,cloth);
+      mesh.panel(0,[[.092,.104,.092,.098],[.111,.128,.112,.104],[.125,.103,.086,.084]],null,bag,plain);
+    },
+    sleeve(mesh) {
+      mesh.panel(0,[[-.167,.078,.079],[-.115,.08,.081]],null,bag,cloth);
+    },
+  };
+}
+
+export function groundskeeper(variant: number): Uniform {
+  const coat = ["#39576a","#456563","#445d79"][variant];
+  const fur = ["#817569","#6a6259","#938778"][variant];
+  const shovel = ["#cf5140","#c06837","#a94739"][variant];
+  return {
+    sleeveColor: coat, trousers: "#48535a",
+    jacket(mesh) {
+      jacket(mesh,coat,-.27,true);
+      mesh.panel(0,[[.335,.218,.173,-.019],[.41,.242,.169,-.024],[.467,.213,.147,-.023],
+        [.493,.127,.106]],null,"#639292",cloth);
+      mesh.panel(0,[[.322,.221,.174,-.02],[.348,.225,.175,-.02]],null,"#cad3c2",plain);
+      mesh.panel(0,[[.447,.146,.114],[.483,.136,.111],[.52,.083,.086]],null,fur,fleece);
+    },
+    shovel(mesh) {
+      mesh.panel(0,[[-.55,.021,.022],[.47,.021,.022]],null,"#bb956e",plain,{sides:12});
+      mesh.panel(0,[[.418,.043,.034],[.50,.049,.036]],null,shovel,plain);
+      // The broad heel, parallel sides and straight wear strip are visible from either face.
+      mesh.panel(0,[[.469,.194,.024],[.491,.213,.027],[.63,.219,.023,.013],
+        [.858,.221,.015,.048]],null,shovel,plain,{boxiness:.26,wrinkles:0});
+      for (const side of [-1,1]) {
+        mesh.panel(side*.206,[[.484,.012,.048,.024],[.558,.016,.051,.035],
+          [.73,.014,.034,.041],[.854,.014,.015,.049]],null,shovel,plain,{boxiness:.45});
+      }
+      for (const rib of [-.11,0,.11]) {
+        mesh.panel(rib,[[.496,.01,.01,-.025],[.62,.012,.012,-.014],[.813,.009,.009,.022]],
+          null,shovel,plain,{sides:8});
+      }
+      mesh.panel(0,[[.838,.224,.017,.046],[.869,.224,.015,.05]],
+        null,"#c4cfd0",plain,{boxiness:.23,wrinkles:0});
+    },
+    headwear(mesh) {
+      mesh.panel(0,[[.094,.132,.135],[.164,.144,.146,-.007],[.224,.128,.131,-.012],
+        [.246,.093,.092,-.014]],null,coat,cloth,{boxiness:.69});
+      mesh.panel(0,[[.075,.111,.042,.093],[.112,.132,.05,.093],[.173,.124,.046,.09],
+        [.184,.099,.034,.084]],null,fur,fleece,{boxiness:.52});
+      for (const ear of [-1,1]) mesh.panel(ear*.118,[[variant===1 ? .024 : -.05,.029,.045,-.011],
+        [.044,.041,.067,-.01],[.136,.032,.081,-.02]],null,fur,fleece,{boxiness:.68});
+    },
+    sleeve(mesh) {
+      mesh.panel(0,[[-.193,.076,.079],[-.158,.079,.081]],null,"#cad3c2",plain);
+    },
+  };
+}
+
+export function builder(variant: number): Uniform {
+  const vest = ["#f37b32","#e99a34","#ed6937"][variant];
+  const denim = ["#41566b","#465968","#525e66"][variant], tape = "#e8ecd1";
+  return {
+    sleeveColor: denim, trousers: denim,
+    jacket(mesh) {
+      jacket(mesh,vest,-.18,true);
+      for (const y of [-.105,.015]) mesh.panel(0,[[y,.222,.156,-.012],
+        [y+.046,.224,.16,-.013]],null,tape,plain);
+      // Continue the shoulder reflectors over the back for approaching and retreating views.
+      for (const side of [-1,1]) for (const face of [-1,1]) {
+        mesh.panel(0,[[.045,.027,.023,face*.122-.01,side*.104],[.30,.034,.025,face*.153-.012,side*.114],
+          [.416,.037,.031,face*.142-.024,side*.13],[.476,.03,.08,face*.057-.021,side*.124]],
+          null,tape,plain);
+      }
+      mesh.panel(.17,[[-.211,.045,.054,-.02],[-.16,.072,.075,-.02],[-.031,.076,.073,-.02]],
+        null,"#755237",cloth,{boxiness:.48});
+    },
+    headwear(mesh) {
+      mesh.panel(0,[[.087,.167,.178,.018],[.11,.173,.184,.023],[.133,.147,.152],
+        [.204,.135,.143,-.008],[.256,.098,.111,-.009],[.272,.054,.072,-.009]],
+        null,"#ffd345",plain,{sides:26});
+      mesh.panel(0,[[.224,.035,.126],[.264,.036,.105],[.295,.025,.071]],null,"#ffdf69",plain);
+      if (variant===1) mesh.panel(0,[[.123,.042,.022,.151],[.177,.043,.023,.147]],
+        null,"#e8e4cb",plain,{boxiness:.4});
+      if (variant===2) for (const side of [-1,1]) mesh.panel(side*.135,
+        [[-.024,.029,.043],[.004,.045,.063],[.075,.042,.057],[.115,.024,.044]],null,denim,plain);
+    },
+    sleeve(mesh) {
+      mesh.panel(0,[[-.106,.084,.086],[-.031,.09,.091],[.028,.072,.075]],null,denim,cloth);
+    },
+  };
+}
+
 const police: Uniform = {
   sleeveColor: navy, trousers:"#344158",
   jacket(mesh) {
@@ -362,26 +470,6 @@ function racingSuit(cyclist: boolean, skater = false): Uniform {
         mesh.panel(0,[[.066,.118,.123,.009],[.117,.125,.133,.008]],null,charcoal,plain);
         mesh.panel(0,[[.072,.083,.045,.099],[.113,.098,.048,.095]],null,"#72bad4",plain);
       }
-    },
-  };
-}
-
-export function musicianUniform(member:BandMember):Uniform {
-  return {
-    sleeveColor:member.shirt, trousers:"#40434c",
-    jacket(mesh) {
-      jacket(mesh,member.shirt,-.10);
-      for(const side of [-1,1]) mesh.panel(0,[[.27,.012,.014,.134,side*.084],
-        [.439,.016,.018,.104,side*.143]],null,"#302e38",plain);
-    },
-    sleeve() {},
-    headwear(mesh) {
-      if(member.role==="bass") mesh.panel(0,[[.118,.038,.108],[.23,.030,.105],
-        [.30,.013,.064]],null,"#bf4e68",fleece);
-      else if(member.role==="drums") mesh.panel(0,[[.084,.119,.122],[.129,.119,.123]],
-        null,"#dd9b50",cloth);
-      else mesh.panel(0,[[-.085,.129,.114,-.017],[.055,.126,.118],[.153,.117,.115],
-        [.206,.080,.088]],null,"#302e38",fleece,{start:.85,span:4.6,sides:24,frayedHem:.024});
     },
   };
 }

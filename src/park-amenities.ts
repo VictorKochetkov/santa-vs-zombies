@@ -1,3 +1,4 @@
+import { tr } from "./locale.ts";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
@@ -12,7 +13,7 @@ const snow = "#ebf2ed";
 const timber = "#654630";
 
 export function kioskSigns(scene: Scene) {
-  return ["КАКАО", "ВЫПЕЧКА", "ХОТ-ДОГИ"].map((label, index) => {
+  return [tr("КАКАО", "COCOA"), tr("ВЫПЕЧКА", "BAKERY"), tr("ХОТ-ДОГИ", "HOT DOGS")].map((label, index) => {
     const sign = material(scene, "#ffffff", label);
     const texture = new DynamicTexture(label, {width: 512, height: 128}, scene, true);
     const g = texture.getContext() as CanvasRenderingContext2D;

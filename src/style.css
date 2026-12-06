@@ -289,3 +289,43 @@ kbd { border: 1px solid var(--ink); background: var(--ink); color: var(--paper);
 
 .ammo-pickup { position: absolute; transform: translate(-50%, -100%); pointer-events: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 2px 5px; background: #182b25ed; color: #fff2cc; border-bottom: 2px solid #c5cb7d; font: 650 11px/1.2 ui-monospace, monospace; }
 .ammo-pickup svg { width: 25px; height: 13px; fill: currentColor; }
+
+#minimap {
+  inset: calc(var(--edge) + 52px) var(--edge) auto auto;
+  width: clamp(84px, 13vmin, 140px); height: auto; aspect-ratio: 1;
+  border-radius: 50%; border: 2px solid #e8dfc7; background: #233e38;
+  box-shadow: 0 2px 6px #101e2080; pointer-events: none;
+}
+main:not([data-mode="playing"]) #minimap { display: none; }
+
+@media (max-width: 720px) {
+  .topstats { top: calc(var(--edge) + 52px); }
+  .topstats>div { gap: 4px; }
+}
+
+.topstats .victory-stat {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 6px;
+}
+#victory-progress {
+  grid-column: 1 / -1;
+  width: 100%; height: 5px;
+  appearance: none; border: 0; border-radius: 2px; overflow: hidden;
+  color: #286a51; background: #d3c7aa;
+}
+#victory-progress::-webkit-progress-bar { background: #d3c7aa; }
+#victory-progress::-webkit-progress-value { background: #286a51; }
+#victory-progress::-moz-progress-bar { background: #286a51; }
+
+main[data-mode="ready"] { background: var(--paper); }
+main[data-mode="ready"] :is(#island, #flurries, .edges, .postmark) { visibility: hidden; }
+main[data-mode="ready"] .postmark { display: none; }
+main[data-mode="ready"] .brief {
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}

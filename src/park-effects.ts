@@ -1,4 +1,3 @@
-import type { BandAlarm } from "./band-encounter";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
@@ -16,7 +15,7 @@ const spritesPerCar = 7;
 
 import { FixtureDamage, fixtureKey } from "./snowman-damage";
 
-export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlarm: () => BandAlarm | undefined = () => undefined) {
+export function createParkEffects(scene: Scene, snowmen: FixtureDamage) {
   type Direction=Point & {y:number};
   const figures=new Map<string,(animate:boolean)=>void>();
   const directions=new Map<string,Direction>();
@@ -31,6 +30,7 @@ export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlar
   const refreshCars=new Map<string,()=>void>(), dirty=new Set<string>();
   damage.changed=key=>dirty.add(key);
   const rides = new Set<Mesh>();
+  const beacons=new Set<(seconds:number)=>void>();
   const runningCars: RunningCar[] = [];
   const count = visibleCars*spritesPerCar;
   const mesh = new Mesh("headlamp glow and exhaust",scene);
@@ -94,7 +94,7 @@ export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlar
     mesh.updateVerticesData("position",positions); mesh.updateVerticesData("emitter",state);
   }
   return {
-    runningCars, damage, bandAlarm,
+    runningCars, damage,
     trackBreakable(p:Point, intact:Mesh, create:(direction:Direction)=>{pose:(age:number)=>boolean;dispose:()=>void}) {
       const key=fixtureKey(p);
       let debris:ReturnType<typeof create> | undefined;
@@ -112,10 +112,11 @@ export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlar
       figures.set(key,refresh); refresh(false);
       intact.onDisposeObservable.addOnce(()=>{figures.delete(key); flights.delete(key);});
     },
-    trackCar(key:Point,refresh:()=>void,root:TransformNode) {
+    trackCar(key:Point,car:{refresh:()=>void; flash?: (seconds:number)=>void},root:TransformNode) {
       const id=carKey(key);
-      refreshCars.set(id,refresh);
-      root.onDisposeObservable.addOnce(()=>{refreshCars.delete(id);dirty.delete(id);});
+      refreshCars.set(id,car.refresh);
+      if(car.flash)beacons.add(car.flash);
+      root.onDisposeObservable.addOnce(()=>{refreshCars.delete(id);dirty.delete(id);if(car.flash)beacons.delete(car.flash);});
     },
     track(mesh:Mesh) {
       rides.add(mesh); mesh.onDisposeObservable.addOnce(()=>rides.delete(mesh));
@@ -130,6 +131,7 @@ export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlar
       for(const key of dirty)refreshCars.get(key)?.();
       if(dirty.size && runningCars.some(car=>dirty.has(carKey(car))))refreshEmitters();
       dirty.clear();
+      for(const flash of beacons)flash(seconds);
       shader.setFloat("seconds",seconds);
       for(const mesh of rides) mesh.rotation.y=carouselAngle(seconds);
     },

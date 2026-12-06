@@ -24,7 +24,7 @@ test("all costume choices recur for each uniformed zombie kind in actual wave or
   waves.begin(origin);
   const seen = {runner:new Set(), walker:new Set(), brute:new Set()};
   let id = 0;
-  while (waves.number <= 30) {
+  while (!waves.finished) {
     const arrival = waves.next(1/60, origin, origin, true, () => true);
     if (!arrival) continue;
     const look = zombieVariation(++id,4103);

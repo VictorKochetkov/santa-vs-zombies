@@ -95,3 +95,15 @@ test("large lots include an SUV and a panel van with distinct hit surfaces",()=>
   const spare=damage.pick([car("suv")],{x:.04,y:floor+1.08,z:-4},{x:0,y:0,z:1},5).hit;
   assert.ok(spare.point.z< -2.31 && spare.pane===undefined);
 });
+
+test("emergency liveries recur on the intended bodies and share lots with civilian cars",()=>{
+  for(const z of [-1,5]) {
+    const parked=()=>parkFixtures({x:0,z}).filter(f=>f.kind==="car");
+    const cars=parked();
+    assert.deepEqual(cars,parked());
+    assert.equal(cars.filter(c=>c.service==="ambulance" && c.model==="van").length,1);
+    assert.equal(cars.filter(c=>c.service==="police" && c.model==="sedan").length,1);
+    assert.equal(cars.filter(c=>c.service==="fire" && c.model==="van").length,1);
+    assert.ok(cars.some(c=>!c.service));
+  }
+});

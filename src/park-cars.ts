@@ -29,7 +29,8 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
   const spokes=random()<.5 ? 5 : 8, salted=random()<.55;
   const roofRack=model==="wagon" && random()<.7, skis=roofRack && random()<.45;
   const coverage=.43+random()*.55;
-  const palette=van ? [["#dedbd0","#f1eee3"],["#afbabd","#e2e8e8"],["#698796","#acc0c6"]] : paintwork;
+  const fire=item.service==="fire";
+  const palette=fire ? [["#bb292d","#e65546"]] : item.service ? [["#d9e1df","#f4f4e9"]] : van ? [["#dedbd0","#f1eee3"],["#afbabd","#e2e8e8"],["#698796","#acc0c6"]] : paintwork;
   const [paint,highlight]=palette[chunkSeed(Math.round(x),Math.round(z),63)%palette.length];
   const direction = (dx:number,h:number,dz:number) => v(cos*dx+sin*dz,h,cos*dz-sin*dx);
   const at = (dx: number,h: number,dz: number) => v(x+cos*dx+sin*dz,floor+h,z+cos*dz-sin*dx);
@@ -84,7 +85,7 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
       }
     }
     if (suv) block(sx*.98,.35,0,.19,.09,1.56,rubber);
-    if (van) {
+    if (van && !fire) {
       // Pressed horizontal flutes break up the windowless cargo side.
       for(const h of [1.32,1.44,1.56]) {
         const skin=.81+(topWidth-.81)*(h-belt)/(roof-belt);
@@ -93,6 +94,36 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
       if(sx===1) {
         rod([.818,belt,-1.54],[topWidth+.007,roof-.09,-1.50],.017,rubber);
         block(.825,belt+.15,-.04,.04,.055,.15,rubber);
+      }
+    }
+    if(fire) {
+      // Recessed roller shutters on each side of the equipment compartment.
+      const shutter=(z0:number,z1:number,low:number,high:number,offset:number,color:string)=>{
+        const corner=(y:number,z:number):Coord=>[sx*(.81+(topWidth-.81)*(y-belt)/(roof-belt)+offset),y,z];
+        panel([corner(low,z0),corner(low,z1),corner(high,z1),corner(high,z0)],[sx,0,0],color);
+      };
+      for(const start of [-1.90,-.92]) {
+        shutter(start,start+.86,1.14,2.14,.008,rubber);
+        shutter(start+.038,start+.822,1.19,2.10,.011,"#9ba6ab");
+        for(let i=1;i<=7;i++) {
+          const y=1.19+.108*i;
+          shutter(start+.038,start+.822,y,y+.015,.014,"#707d82");
+        }
+        shutter(start+.30,start+.56,1.23,1.28,.018,rubber);
+      }
+      block(sx*.885,belt-.19,0,.026,.13,1.74,"#eee6cc");
+    } else if (item.service) {
+      // The stripe sits on the door skin, clear of the wheel arches.
+      const stripe=item.service==="police" ? "#174a9e" : "#c33237";
+      block(sx*.885,belt-.19,0,.026,.172,1.73,stripe);
+      if(item.service==="police") {
+        for(let tile=0;tile<10;tile++)
+          block(sx*.903,belt-.175+(tile%2)*.047,(tile-4.5)*.151,.011,.047,.145,"#e7eef0");
+      } else {
+        const crossX=sx*.802;
+        block(crossX,1.76,-.88,.038,.155,.61,stripe);
+        block(crossX,1.76,-.88,.041,.59,.16,stripe);
+        block(sx*.815,1.19,-.93,.032,.13,1.77,stripe);
       }
     }
     if (salted) {
@@ -173,11 +204,12 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
     }
     panel(interior,[0,1,0],snow);
   }
-  snowPatch((random()-.5)*.11,roofMid+(1-coverage)*roofHalf*.32,roof+.049,.60,roofHalf*coverage*.9);
-  if(van) {
+  if(item.service==="ambulance" || fire) snowPatch(.04,rearRoof+.28,roof+.049,.48,.16);
+  else snowPatch((random()-.5)*.11,roofMid+(1-coverage)*roofHalf*.32,roof+.049,.60,roofHalf*coverage*.9);
+  if(van && !item.service) {
     for(const dx of [-.53,-.26,0,.26,.53])
       rod([dx,roof+.060,rearRoof+.21],[dx,roof+.060,frontRoof-.22],.033,highlight);
-  } else snowPatch((random()-.5)*.17,1.30,belt+.008,.68,.07+.11*coverage);
+  } else if(!item.service) snowPatch((random()-.5)*.17,1.30,belt+.008,.68,.07+.11*coverage);
   if (roofRack) {
     for (const sx of [-1,1]) {
       for (const dz of [-1.35,.17]) block(sx*.53,roof+.10,dz,.085,.136,.14,rubber);
@@ -191,6 +223,62 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
       rod([dx,roof+.25,.68],[dx,roof+.34,.84],.088,"#af6552");
       block(dx,roof+.30,-.45,.14,.09,.24,"#354655");
     }
+  }
+
+  let flash:((seconds:number)=>void) | undefined;
+  if(item.service) {
+    const police=item.service==="police";
+    const blue="#1858b3", red="#c92d3b", barZ=police ? .02 : .70;
+    if(police) {
+      // Split the two bonnet stripes at the crease so they follow the nose.
+      for(const sx of [-1,1]) {
+        for(const [z0,z1,h0,h1] of [[1.14,1.61,belt,belt],[1.61,2.035,belt,belt-.142]]) {
+          panel([[sx*.15,h0+.012,z0],[sx*.36,h0+.012,z0],[sx*.36,h1+.012,z1],[sx*.15,h1+.012,z1]],[0,1,0],blue);
+        }
+      }
+    } else if(fire) {
+      // Stow the ladder behind the lightbar, raised clear of the roof on two saddles.
+      for(const dz of [-1.46,.14]) {
+        for(const sx of [-1,1])block(sx*.37,roof+.105,dz,.11,.11,.16,rubber);
+        block(0,roof+.16,dz,.90,.075,.15,"#465359");
+      }
+      for(const sx of [-1,1]) {
+        block(sx*.335,roof+.212,-.76,.068,.084,2.61,"#88979e");
+        block(sx*.335,roof+.36,-.76,.076,.082,2.61,"#d4dfe3");
+        for(let i=0;i<8;i++){
+          const dz=-1.98+i*.31;
+          rod([sx*.335,roof+.22,dz],[sx*.335,roof+.35,dz+.21],.036,chrome);
+        }
+      }
+      for(let i=0;i<9;i++)
+        block(0,roof+.352,-1.98+i*.303,.65,.054,.072,"#cedbde");
+    } else {
+      block(0,roof+.058,-.65,.83,.018,.235,red);
+      block(0,roof+.059,-.65,.235,.018,.83,red);
+      block(.38,1.69,tail+.012,.44,.114,.038,red);
+      block(.38,1.69,tail+.011,.114,.44,.040,red);
+    }
+    block(0,roof+.112,barZ,1.22,.080,.285,"#303a43");
+    const banks=[-1,1].map(sx=>{
+      const lights=new Batch(), isRed=police && sx>0;
+      const lens=isRed ? "#a82434" : "#244d9c", bright=isRed ? "#ff5860" : "#428dff";
+      block(sx*.36,roof+.215,barZ,.48,.15,.25,lens);
+      lights.add(box,at(sx*.36,roof+.215,barZ),v(.487,.157,.257),bright,rotation);
+      for(const dz of [-.132,.132])
+        lights.add(box,at(sx*.36,roof+.218,barZ+dz),v(.34,.044,.014),"#dfedff",rotation);
+      return lights.build(root,"roof beacon",glowSurface);
+    });
+    const offset=random();
+    let last=-1;
+    flash=seconds=>{
+      const phase=(seconds*.95+offset)%1;
+      const active=phase<.38 ? 0 : phase>=.50 && phase<.88 ? 1 : -1;
+      if(active===last)return;
+      last=active;
+      banks.forEach((mesh,i)=>mesh.setEnabled(i===active));
+    };
+    banks.forEach(mesh=>mesh.setEnabled(false));
+    flash(0);
   }
 
   const key=carKey(item), windows=surfaces.filter(f=>f.pane!==undefined);
@@ -261,5 +349,5 @@ export function parkedCar(item: ParkedCar, solid: Batch, lit: Batch, root:Transf
     glassMesh=batch.build(root,"car windows and impacts",paintSurface);
   };
   refresh();
-  return refresh;
+  return {refresh,flash};
 }
