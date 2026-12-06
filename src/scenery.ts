@@ -1,3 +1,4 @@
+import type { TreeDamage } from "./tree-damage";
 import type { createParkEffects } from "./park-effects";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -74,7 +75,7 @@ function terrain(root: TransformNode, chunk: WorldChunk, surface: StandardMateri
   const ground = new Mesh("snow and frozen soil", root.getScene());
   data.applyToMesh(ground);
   const cell=chunkAt(chunk.origin), district=parkDistrict(cell), site=parkSite(cell);
-  const code=district==="woodland" ? 5 : district==="lot" ? 4 : site ? {rink:1,parking:2,kiosk:3}[site.kind] : 0;
+  const code=district==="woodland" ? 5 : district==="lot" ? 4 : site ? {roundRink:6,rink:1,parking:2,kiosk:3}[site.kind] : 0;
   const siteData = new Float32Array(edge * edge * 3);
   if (code) {
     for (let i=0;i<siteData.length;i+=3) {
@@ -123,7 +124,7 @@ function granite(scene: Scene) {
   return rock;
 }
 
-export function createWinterScenery(scene: Scene, world: World, player: Vector3, cameraAxis: Vector3, treeStage: (tree: Tree) => number, cast: CastShadow, effects: ReturnType<typeof createParkEffects>) {
+export function createWinterScenery(scene: Scene, world: World, player: Vector3, cameraAxis: Vector3, damage:TreeDamage, clock:()=>number, cast: CastShadow, effects: ReturnType<typeof createParkEffects>) {
   const soil = material(scene, "#ffffff", "winter terrain");
   new ParkPaving(soil,effects.runningCars);
   const furnish = createParkFurniture(scene,cast,player,cameraAxis,effects);
@@ -177,7 +178,7 @@ export function createWinterScenery(scene: Scene, world: World, player: Vector3,
   templates.grass.material = grass;
   for (const mesh of Object.values(templates)) mesh.setEnabled(false);
   type Model = keyof typeof templates;
-  const roots = new Map<string, { root: TransformNode; treeRevision: number }>();
+  const roots = new Map<string, { root: TransformNode; treeRevision: string }>();
 
   function createChunk(chunk: WorldChunk, seed: number) {
     const random = randomGenerator(seed);
@@ -209,34 +210,47 @@ export function createWinterScenery(scene: Scene, world: World, player: Vector3,
     for (const tree of chunk.trees) {
       const { x, z, size, angle, type } = tree;
       const y = heightAt(x, z);
-      const stage = treeStage(tree);
-      const conifer = treeSpecies[type].conifer;
-      if (stage > 0) {
-        const trunkModel = type === "pine" ? "pineTrunk" : conifer ? "trunk" : "stump";
-        const modelLength = conifer ? 2.2 : 4.7;
-        vertical(trunkModel, x, y + 0.18 * size, z,
-          size * 1.15, size * 0.42 / modelLength, angle);
-        if (stage === 1) {
-          const endX = x + Math.sin(angle) * size * 2.8;
-          const endZ = z + Math.cos(angle) * size * 2.8;
-          const start = new Vector3(x, y + 0.16 * size, z);
-          const end = new Vector3(endX, heightAt(endX, endZ) + 0.16 * size, endZ);
-          const direction = end.subtract(start);
-          const scale = new Vector3(size, direction.length() / modelLength, size);
-          const rotation = Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, direction.normalize(), new Quaternion());
-          place(trunkModel, start.add(end).scale(0.5), scale, rotation);
+      const fall=damage.fallen.get(tree.id);
+      let pivot:TransformNode|undefined;
+      const hinge=.34*size;
+      if(fall!==undefined) {
+        const conifer=treeSpecies[type].conifer;
+        const bark=type==="pine" ? "pineTrunk" : conifer ? "trunk" : "stump";
+        vertical(bark,x,y+hinge/2,z,size,hinge/(conifer ? 2.2 : 4.7),angle);
+        pivot=new TransformNode("falling "+type,scene);
+        pivot.parent=root; pivot.position.set(x,y+hinge,z);
+        const axis=new Vector3(Math.cos(fall),0,-Math.sin(fall));
+        const reach=4.2*size;
+        const endY=heightAt(x+Math.sin(fall)*reach,z+Math.cos(fall)*reach);
+        const tilt=Math.atan2(reach,endY-y+.16*size);
+        const started=damage.started.get(tree.id) ?? -Infinity;
+        const node=pivot;
+        function tip() {
+          const t=Math.max(0,Math.min(1,(clock()-started)/.85));
+          node.rotationQuaternion=Quaternion.RotationAxis(axis,tilt*t*(.24+.76*t));
+          return t>=1;
         }
-        continue;
+        if(!tip()) {
+          const observer=scene.onBeforeRenderObservable.add(()=>{if(tip())observer.remove();});
+          node.onDisposeObservable.addOnce(()=>observer.remove());
+        }
+      }
+      function treePart(model:Model,px:number,py:number,pz:number,width:number,h:number,yaw:number,depth=width) {
+        if(!pivot){vertical(model,px,py,pz,width,h,yaw,depth);return;}
+        const part=templates[model].clone("fallen "+model,pivot,true);
+        part.position.set(px-x,py-y-hinge,pz-z);
+        part.scaling.set(width,h,depth); part.rotation.y=yaw;
+        part.setEnabled(true); part.isPickable=false; cast(part);
       }
       if (type === "spruce") {
         const form = angle < Math.PI ? "spruce" : "windBentSpruce";
-        vertical("trunk", x, y + 2.05 * size, z, size, size * 1.94, angle);
-        vertical(form, x, y, z, size * (0.88 + 0.16 * Math.sin(angle)), size, angle, size * (0.92 + 0.13 * Math.cos(angle)));
+        treePart("trunk", x, y + 2.05 * size, z, size, size * 1.94, angle);
+        treePart(form, x, y, z, size * (0.88 + 0.16 * Math.sin(angle)), size, angle, size * (0.92 + 0.13 * Math.cos(angle)));
       } else if (type === "pine") {
-        vertical("pineTrunk", x, y + 2.28 * size, z, size * 0.83, size * 2.12, angle);
-        vertical("pine", x, y, z, size * (0.93 + 0.14 * Math.sin(angle)), size, angle);
+        treePart("pineTrunk", x, y + 2.28 * size, z, size * 0.83, size * 2.12, angle);
+        treePart("pine", x, y, z, size * (0.93 + 0.14 * Math.sin(angle)), size, angle);
       } else {
-        vertical(type, x, y, z, size, size, angle);
+        treePart(type, x, y, z, size, size, angle);
       }
     }
 
@@ -277,7 +291,7 @@ export function createWinterScenery(scene: Scene, world: World, player: Vector3,
       const z = Math.max(chunk.origin.z - position.z, position.z - chunk.origin.z - chunkSize, 0);
       if (x * x + z * z > radius ** 2) continue;
       needed.add(chunk.key);
-      const treeRevision = chunk.trees.reduce((sum, tree) => sum + treeStage(tree), 0);
+      const treeRevision = chunk.trees.filter(tree=>damage.fallen.has(tree.id)).map(tree=>tree.id+"@"+damage.fallen.get(tree.id)).join("|");
       const visible = roots.get(chunk.key);
       if (visible?.treeRevision !== treeRevision) {
         visible?.root.dispose();

@@ -1,3 +1,6 @@
+import { paneCenter,paneHeight,topRadius,bottomRadius } from "./lamp-glass";
+import { concertStage } from "./concert-stage";
+import { flyDebris, createSnowDebris } from "./snow-debris";
 import { hotdogTrailer } from "./hotdog-trailer";
 import { lightReindeer, holidaySleigh, lanternDecoration } from "./holiday-decor";
 import { carousel } from "./carousel";
@@ -14,7 +17,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { heightAt, parkDistrict, parkSite, plazaCenter, parkFixtures, type ParkFixture } from "./park-layout";
-import { chunkAt, type Point } from "./world";
+import { chunkSeed, randomGenerator, chunkAt, type Point } from "./world";
 import { applyCameraCutout, material } from "./materials";
 import type { CastShadow } from "./winter-light";
 
@@ -38,7 +41,7 @@ function lamp(item: ParkFixture, solid: Batch, lit: Batch) {
     solid.rod(v(x+dx*.095,y+2.89,z+dz*.095),v(x+dx*.19,y+3.035,z+dz*.19),.040,brass);
   }
   piece(glass,2.99,.53,.21,iron);
-  piece(glass,3.32,.52,.49,"#ffdd9b",lit);
+  piece(glass,paneCenter,topRadius*2,paneHeight,"#ffdd9b",lit);
   for (let n=0;n<6;n++) {
     // Radial frame surrounding the amber panes.
     const a=2*Math.PI*n/6, dx=Math.cos(a), dz=Math.sin(a);
@@ -48,6 +51,34 @@ function lamp(item: ParkFixture, solid: Batch, lit: Batch) {
   piece(cap,3.67,.66,.23,iron); piece(cap,3.72,.52,.18,snow);
   piece(sphere,3.845,.11,.14,brass);
 }
+
+function shatterLamp(item:ParkFixture,dir:Point & {y:number},root:TransformNode,paint:ReturnType<typeof material>) {
+  const random=randomGenerator(chunkSeed(Math.floor(item.x),Math.floor(item.z),847));
+  const parts:Parameters<typeof flyDebris>[0]=[];
+  const y=heightAt(item.x,item.z)+paneCenter;
+  for(let face=0;face<6;face++) {
+    const angle=(face+.5)*Math.PI/3, nx=Math.cos(angle), nz=Math.sin(angle);
+    const lo=bottomRadius/2, hi=topRadius/2, h=paneHeight/2;
+    const corners=[[-lo,-h],[lo,-h],[hi,h],[-hi,h]];
+    for(let i=0;i<4;i++) {
+      const [a,b]=corners[i], [c,d]=corners[(i+1)%4];
+      const u=(a+c)/3, vCenter=(b+d)/3;
+      const batch=new Batch();
+      batch.panel([v(0,-vCenter,-u),v(0,b-vCenter,a-u),v(0,d-vCenter,c-u)],v(1,0,0),
+        ["#b6dadd","#e1e6d9","#95c2c9"]);
+      const mesh=batch.build(root,"lantern glass shard",paint);
+      mesh.unfreezeWorldMatrix();
+      const r=(bottomRadius+(topRadius-bottomRadius)*(vCenter+h)/paneHeight)*Math.cos(Math.PI/6);
+      const origin=v(item.x+r*nx-u*nz,y+vCenter,item.z+r*nz+u*nx);
+      const speed=1+random()*2, outward=.7+random();
+      parts.push({mesh,origin,velocity:v(dir.x*speed+nx*outward,.6+random()*1.7+dir.y*.8,dir.z*speed+nz*outward),
+        spin:(random()-.5)*8,clearance:.009,initialYaw:-angle,restRoll:Math.PI/2});
+    }
+  }
+  return flyDebris(parts);
+}
+
+const benchWoods=["#a7673e","#ab7047","#89563a","#a86b40"];
 
 function bench(item: ParkFixture, batch: Batch) {
   const {x,z,side}=item, floor=heightAt(x,z);
@@ -64,19 +95,63 @@ function bench(item: ParkFixture, batch: Batch) {
     batch.rod(at(-.18,.18,l),at(.16,.41,l),.042,iron);
     batch.rod(at(.19,.18,l),at(-.16,.41,l),.042,iron);
   }
-  const woods=["#a7673e","#ab7047","#89563a","#a86b40"];
   for (let i=0;i<4;i++) {
     const d=-.21+i*.13;
-    batch.add(box,at(d,.48,0),v(.114,.077,1.97),woods[i]);
+    batch.add(box,at(d,.48,0),v(.114,.077,1.97),benchWoods[i]);
   }
   for (let i=0;i<2;i++) {
     const d=.239+.029*i;
-    batch.add(box,at(d,.73+.159*i,0),v(.072,.127,2.03),woods[i]);
+    batch.add(box,at(d,.73+.159*i,0),v(.072,.127,2.03),benchWoods[i]);
   }
   batch.add(box,at(-.147,.526,-.52),v(.16,.025,.78),"#d8e2de");
   for (const l of [-.67,.67])
     for (const h of [.73,.889]) batch.add(sphere,at(.19,h,l),v(.035,.048,.048),brass);
   batch.add(box,at(.268,.962,0),v(.081,.022,2.01),snow);
+}
+
+function parkingPanel(solid:Batch,x:number,y:number,z:number) {
+  solid.add(box,v(x,y,z),v(.085,.84,.72),"#e6e9e3");
+  solid.add(box,v(x,y,z),v(.097,.75,.63),"#3571a4");
+  for (const face of [-1,1]) {
+    const stroke=(dy:number,dz:number,h:number,w:number)=>solid.add(box,v(x+face*.054,y+dy,z+dz*face),v(.018,h,w),"#fff5de");
+    stroke(0,-.12,.51,.069); stroke(.22,0,.065,.26); stroke(-.012,0,.059,.26); stroke(.104,.12,.23,.06);
+  }
+}
+
+function furnitureDebris(item:ParkFixture,dir:Point & {y:number},root:TransformNode,paint:ReturnType<typeof material>,cast:CastShadow) {
+  const random=randomGenerator(chunkSeed(Math.floor(item.x),Math.floor(item.z),719));
+  const ground=heightAt(item.x,item.z), pieces:Parameters<typeof flyDebris>[0]=[];
+  function toss(batch:Batch,d:number,h:number,l:number,clearance:number,restRoll:number) {
+    const mesh=batch.build(root,item.kind+" fragment",paint);
+    mesh.unfreezeWorldMatrix(); cast(mesh);
+    const speed=.9+random()*1.8;
+    pieces.push({mesh,origin:v(item.x+d*item.side,ground+h,item.z+l),
+      velocity:v(dir.x*speed+(random()-.5)*.8,1+random()*1.7+dir.y*.6,dir.z*speed+(random()-.5)*.8),
+      spin:(random()-.5)*5,clearance,restRoll});
+  }
+  if(item.kind==="parkingSign") {
+    const panel=new Batch(), post=new Batch();
+    parkingPanel(panel,0,0,0);
+    toss(panel,0,2,0,.059,Math.PI/2);
+    post.rod(v(0,-1.07,0),v(0,1.07,0),.075,"#829093");
+    toss(post,0,1.15,0,.038,Math.PI/2);
+  } else {
+    for(let i=0;i<6;i++) {
+      const back=i>=4, width=back ? .072 : .114, thick=back ? .127 : .077;
+      const half=back ? 1.015 : .985, split=(random()-.5)*.42;
+      for(const [a,b] of [[-half,split],[split,half]]) {
+        const wood=new Batch();
+        wood.add(box,v(0,0,0),v(width,thick,b-a),benchWoods[i%4]);
+        toss(wood,back ? .239+.029*(i-4) : -.21+.13*i,back ? .73+.159*(i-4) : .48,(a+b)/2,thick/2,0);
+      }
+    }
+    for(const l of [-.67,.67]) for(const d of [-.19,.2]) {
+      const leg=new Batch();
+      leg.rod(v(0,-.25,0),v(0,.25,0),.08,iron);
+      toss(leg,d,.25,l,.04,Math.PI/2);
+    }
+  }
+  return flyDebris(pieces);
 }
 
 function festoon(a: ParkFixture,b: ParkFixture,solid: Batch,lit: Batch,parity: number) {
@@ -223,31 +298,27 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
     const solid=new Batch(),lit=new Batch();
     for(const item of items) {
       if(item.kind==="lamp") {
-        lamp(item,solid,lit);
+        const panes=new Batch();
+        lamp(item,solid,panes);
+        const shade=panes.build(root,"lantern glass",glow);
+        effects.trackBreakable(item,shade,dir=>shatterLamp(item,dir,root,paint));
         lanternDecoration(item,solid,lit,cell);
       }
       else if (item.kind==="reindeer" || item.kind==="fawn") lightReindeer(item,solid,lit);
       else if (item.kind==="sleigh") holidaySleigh(item,solid,lit);
       else if (item.kind === "hotdogTrailer") hotdogTrailer(item,solid,lit,signs[2],root);
+      else if (item.kind === "bandstand") {
+        concertStage(item,root,paint,glow,cast,effects.bandAlarm);
+        pointTo(items[0],item,"Сцена",solid,root);
+      }
       else if (item.kind === "kiosk") kiosk(item, solid, lit, signs, root);
       else if (item.kind === "carousel") {
         const ride=carousel(item,solid,lit,root,paint);
-        cast(ride); effects.track(ride,item);
+        cast(ride); effects.track(ride);
       }
       else if (item.kind === "car") effects.trackCar(item,parkedCar(item,solid,lit,root,paint,glow,effects.damage),root);
       else if (item.kind === "board") rinkBoard(item, solid);
       else if (item.kind === "spruce") decorateSpruce(item, solid, lit);
-      else if(item.kind==="bench") bench(item,solid);
-      else if (item.kind === "parkingSign") {
-        const {x,z}=item, y=heightAt(x,z);
-        solid.rod(v(x,y-.05,z),v(x,y+2.25,z),.075,"#829093");
-        solid.add(box,v(x,y+2.0,z),v(.085,.84,.72),"#e6e9e3");
-        solid.add(box,v(x,y+2.0,z),v(.097,.75,.63),"#3571a4");
-        for (const face of [-1,1]) {
-          const stroke=(dy:number,dz:number,h:number,w:number)=>solid.add(box,v(x+face*.054,y+2+dy,z+dz*face),v(.018,h,w),"#fff5de");
-          stroke(0,-.12,.51,.069); stroke(.22,0,.065,.26); stroke(-.012,0,.059,.26); stroke(.104,.12,.23,.06);
-        }
-      }
       else if (item.kind === "map") {
         const {x,z}=item, y=heightAt(x,z);
         for(const offset of [-.6,.6]) solid.rod(v(x,heightAt(x,z+offset)-.02,z+offset),v(x,y+2.03,z+offset),.089,iron);
@@ -261,17 +332,19 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
           panel.parent = root;
           panel.isPickable = false;
         }
-      } else if (item.kind==="snowman") {
-        const figure=new Batch(), remains=new Batch();
-        drawParkDetail(item,figure,lit,root,postal);
-        const base=v(item.x,heightAt(item.x,item.z),item.z);
-        for(let i=0;i<11;i++) {
-          const angle=i*2.4, radius=.16+.073*i, size=.38-.02*i;
-          remains.add(sphere,base.add(v(Math.cos(angle)*radius,.045,Math.sin(angle)*radius)),v(size,.52*size,size),"#e5eceb");
-        }
-        remains.rod(base.add(v(-.28,.07,.15)),base.add(v(-.68,.06,.45)),.04,"#74563a");
-        const intact=figure.build(root,"snowman",paint), debris=remains.build(root,"broken snowman",paint);
-        cast(intact); cast(debris); effects.trackSnowman(item,intact,debris);
+      } else if (item.kind==="snowman" || item.kind==="bench" || item.kind==="parkingSign") {
+        const figure=new Batch();
+        if(item.kind==="bench")bench(item,figure);
+        else if(item.kind==="parkingSign") {
+          const y=heightAt(item.x,item.z);
+          figure.rod(v(item.x,y-.05,item.z),v(item.x,y+2.25,item.z),.075,"#829093");
+          parkingPanel(figure,item.x,y+2,item.z);
+        } else drawParkDetail(item,figure,lit,root,postal);
+        const intact=figure.build(root,item.kind,paint);
+        cast(intact);
+        effects.trackBreakable(item,intact,direction=>item.kind==="snowman"
+          ? createSnowDebris(item,direction,root,paint,cast)
+          : furnitureDebris(item,direction,root,paint,cast));
       } else drawParkDetail(item, solid, lit, root, postal);
     }
     const district=parkDistrict(cell);
@@ -279,7 +352,7 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
       const site=parkSite(cell), plaza=plazaCenter(cell);
       const target=site ?? plaza ?? items.find(item=>item.kind==="carousel");
       if (target) {
-        const label=site ? {kiosk:"Киоск",parking:"Парковка",rink:"Каток"}[site.kind] : plaza ? "Площадь" : "Карусель";
+        const label=site ? {kiosk:"Киоск",parking:"Парковка",rink:"Хоккейная коробка",roundRink:"Круглый каток"}[site.kind] : plaza ? "Площадь" : "Карусель";
         const post=target.x < origin.x ? items[1] : items[0];
         pointTo(post,target,label,solid,root);
       }

@@ -1,4 +1,5 @@
-import { SnowmanDamage } from "../src/snowman-damage.ts";
+import { TreeDamage } from "../src/tree-damage.ts";
+import { FixtureDamage } from "../src/snowman-damage.ts";
 import { CarDamage } from "../src/car-damage.ts";
 import { activateParkObject, isActive } from "../src/park-actions.ts";
 import { Defense } from "../src/defense.ts";
@@ -12,8 +13,7 @@ export function inputFrom(data) {
   return {move:{x:data.x/length,z:data.z/length}, aim:data.aim, pitch:Number.isFinite(data.pitch)?Math.max(-1.55,Math.min(1.55,data.pitch)):0, fire:data.fire === true};
 }
 
-function parkCollision(snowmen) {
-  const world = new WinterWorld(parkTree,cell=>parkDistrict(cell)==="woodland");
+function parkCollision(snowmen,treeDamage,world) {
   const cache = new Map();
   return p => {
     const cell = chunkAt(p);
@@ -25,7 +25,7 @@ function parkCollision(snowmen) {
       if (cache.size >= 128) cache.delete(cache.keys().next().value);
       cache.set(key,items);
     }
-    return items.trees.every(t=>distanceSquared(p,t)>(.21+t.size*.18)**2)
+    return items.trees.every(t=>treeDamage.fallen.has(t.id) || distanceSquared(p,t)>(.21+t.size*.18)**2)
       && items.fixtures.every(f=>distanceSquared(p,f)>fixtureSearchRadius**2 || snowmen.cleared(f) || !blocksPassage(p,f));
   };
 }
@@ -33,8 +33,13 @@ function parkCollision(snowmen) {
 export class Match {
   constructor() {
     this.carDamage = new CarDamage();
-    this.snowmen = new SnowmanDamage();
-    this.walkable = parkCollision(this.snowmen);
+    this.snowmen = new FixtureDamage();
+    this.breaks=[];
+    this.snowmen.changed=(key,direction)=>this.breaks.push([key,direction]);
+    this.treeDamage=new TreeDamage();
+    this.forest=new WinterWorld(parkTree,cell=>parkDistrict(cell)==="woodland");
+    this.treeFalls=[];
+    this.walkable = parkCollision(this.snowmen,this.treeDamage,this.forest);
     this.world = new Defense(this.walkable);
     Object.assign(this.world.player,santaStart());
     this.world.start();
@@ -86,6 +91,10 @@ export class Match {
       this.world.copyRoom(p.hero);
       if (shot) {
         for(const impact of shot.pellets??[shot]){
+          if(impact.muzzle && impact.to.y!==undefined) {
+            const fall=this.treeDamage.shoot(this.forest,shot.weapon,impact.muzzle,impact.to);
+            if(fall)this.treeFalls.push(fall);
+          }
           if(impact.carHit)this.carDamage.record(impact.carHit);
           if(impact.muzzle && impact.to.y!==undefined && shot.weapon!=="stick" && shot.weapon!=="axe")this.snowmen.shoot(impact.muzzle,impact.to);
         }
@@ -98,7 +107,7 @@ export class Match {
   snapshot() {
     const w=this.world;
     return {players:Object.fromEntries([...this.players].map(([id,p])=>[id,p.hero.playerState()])),
-      parkActions:this.parkActions, zombies:w.zombies, kills:w.kills, wave:w.wave, seed:w.crowdSeed, over:this.over,
+      breaks:this.breaks.splice(0), treeFalls:this.treeFalls.splice(0), parkActions:this.parkActions, zombies:w.zombies, band:w.band, kills:w.kills, wave:w.wave, seed:w.crowdSeed, over:this.over,
       drops:{ammoCrate:w.ammoCrate,weaponDrop:w.weaponDrop,sticks:[...w.droppedSticks],
         axes:[...w.droppedAxes],medkits:[...w.droppedMedkits],magazines:[...w.droppedMagazines]}, shots:this.shots.splice(0)};
   }

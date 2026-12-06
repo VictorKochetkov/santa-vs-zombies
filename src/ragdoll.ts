@@ -175,7 +175,7 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
   }
 
   return {
-    pelvis: pelvis.position, neck: neck.position, get landed() { return touchedSnow; },
+    pelvis: pelvis.position, neck: neck.position, get landed() { return touchedSnow; }, get sleeping() { return sleeping; },
     update(age: number) {
       if (sleeping || age <= elapsed) return;
       remainder += age - elapsed;

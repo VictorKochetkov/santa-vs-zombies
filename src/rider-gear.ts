@@ -25,6 +25,11 @@ export function riderGear(scene: Scene, cast: CastShadow) {
     b.rod(v(0,.02,.69),v(0,.09,.84),.082,"#c13d40");
     b.add(box,v(0,.043,0),v(.083,.052,.23),rubber);
   });
+  const blade = template("ice skate runner", b => {
+    b.add(box,v(0,-.119,.032),v(.024,.035,.32),steel);
+    b.rod(v(0,-.117,.18),v(0,-.091,.218),.025,steel);
+    for (const z of [-.074,.12]) b.add(box,v(0,-.092,z),v(.04,.053,.044),ivory);
+  });
   const pole = template("ski pole and snow basket", b => {
     b.rod(v(0,.055,0),v(0,-1.06,0),.018,steel);
     b.rod(v(0,.055,0),v(0,-.085,0),.039,rubber);
@@ -69,6 +74,7 @@ export function riderGear(scene: Scene, cast: CastShadow) {
     return node;
   }
   return {
+    skate(ankle: TransformNode) { mount(blade,ankle); },
     skis(parent: TransformNode) {
       return [-1,1].map(() => ({ski:mount(ski,parent), pole:mount(pole,parent)}));
     },

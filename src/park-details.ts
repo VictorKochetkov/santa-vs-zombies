@@ -29,16 +29,9 @@ export function postboxSign(scene: Scene) {
   return sign;
 }
 
-function snowman(base: Vector3, b: Batch, seed: number) {
-  const at = (x: number,y: number,z: number) => base.add(v(x,y,z));
-  const scarf = seed % 2 ? "#b8433c" : "#358579";
-  b.add(sphere, at(0,.39,0), v(1.02,.92,1.02), "#dce6e6");
-  b.add(sphere, at(.025,.99,-.015), v(.77,.75,.73), snow);
-  b.add(sphere, at(.04,1.51,-.015), v(.59,.59,.56), "#f2f1e9");
-  b.add(cylinder, at(.035,1.28,-.015), v(.55,.14,.53), scarf);
-  b.add(box, at(.31,1.12,-.14), v(.08,.38,.14), scarf, Quaternion.RotationYawPitchRoll(.40,0,-.17));
-  for (const h of [1.01,1.09,1.24])
-    b.add(box,at(.358,h,-.14),v(.035,.035,.15),"#efc88e",Quaternion.RotationYawPitchRoll(.40,0,-.17));
+export function snowmanHat(b:Batch,base:Vector3,seed:number) {
+  const at=(x:number,y:number,z:number)=>base.add(v(x,y,z));
+  const scarf=seed%2 ? "#b8433c" : "#358579";
   if (seed % 3 === 0) {
     b.add(sphere,at(.05,1.78,-.01),v(.60,.43,.58),scarf);
     b.add(cylinder,at(.05,1.74,-.01),v(.62,.085,.60),"#edd9af");
@@ -49,6 +42,19 @@ function snowman(base: Vector3, b: Batch, seed: number) {
     b.add(cylinder, at(.045,1.81,-.015), v(.43,.055,.43), scarf);
     b.add(sphere,at(.015,2.037,-.06),v(.30,.033,.29),snow);
   }
+}
+
+function snowman(base: Vector3, b: Batch, seed: number) {
+  const at = (x: number,y: number,z: number) => base.add(v(x,y,z));
+  const scarf = seed % 2 ? "#b8433c" : "#358579";
+  b.add(sphere, at(0,.39,0), v(1.02,.92,1.02), "#dce6e6");
+  b.add(sphere, at(.025,.99,-.015), v(.77,.75,.73), snow);
+  b.add(sphere, at(.04,1.51,-.015), v(.59,.59,.56), "#f2f1e9");
+  b.add(cylinder, at(.035,1.28,-.015), v(.55,.14,.53), scarf);
+  b.add(box, at(.31,1.12,-.14), v(.08,.38,.14), scarf, Quaternion.RotationYawPitchRoll(.40,0,-.17));
+  for (const h of [1.01,1.09,1.24])
+    b.add(box,at(.358,h,-.14),v(.035,.035,.15),"#efc88e",Quaternion.RotationYawPitchRoll(.40,0,-.17));
+  snowmanHat(b,base,seed);
   const face = v(.82,0,-.57), across = v(.57,0,.82);
   for (const side of [-1,1]) {
     const eye = at(.04,1.56,-.015).add(face.scale(.253)).add(across.scale(side*.092));

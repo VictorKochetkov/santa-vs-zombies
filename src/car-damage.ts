@@ -1,4 +1,5 @@
-import { heightAt, type ParkFixture } from "./park-layout.ts";
+import { carModel, carProfiles, type CarModel } from "./car-models.ts";
+import { carYaw, heightAt, type ParkFixture } from "./park-layout.ts";
 import type { Point } from "./world.ts";
 
 export type V3 = Point & {y:number};
@@ -21,19 +22,19 @@ export const carKey = (p:Point) => p.x+":"+p.z;
 const sub = (a:Coord,b:Coord):Coord => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const dot = (a:Coord,b:Coord) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross = (a:Coord,b:Coord):Coord => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-export type Surface = {points:Coord[]; dir:Coord; finish:"glass"|"paint"|"side"|"roof"|"trim"; pane?:number; headlight?:Headlight};
+export type Surface = {points:Coord[]; dir:Coord; finish:"glass"|"paint"|"side"|"roof"|"trim"|"rubber"|"metal"; pane?:number; headlight?:Headlight};
 
-function shape(wagon:boolean) {
+function shape(model:CarModel) {
   const faces:Surface[]=[];
   const face=(points:Coord[],dir:Coord,finish:Surface["finish"]="paint",headlight?:Headlight)=>faces.push({points,dir,finish,headlight});
-  const belt= wagon ? .98 : .93, roof= wagon ? 1.64 : 1.53;
-  const tail=wagon ? -1.88 : -1.49, rearRoof=wagon ? -1.61 : -.73, frontRoof=.41, cowl=1.12;
+  const {belt,roof,tail,rearRoof,frontRoof,cowl,topWidth,pillar,wheelRadius}=carProfiles[model];
+  const arch=wheelRadius+.077;
   const section=(z:number)=>{
     const end=Math.max(0,Math.abs(z)-1.61)/.48, width=.889-.12*end, h=belt-.16*end;
     const gap=Math.min(Math.abs(z+1.30),Math.abs(z-1.30));
-    return {z,width,h,sill:gap<.42 ? .34+Math.sqrt(.42**2-gap**2) : .32};
+    return {z,width,h,sill:gap<arch ? wheelRadius+Math.sqrt(arch**2-gap**2) : .32};
   };
-  const sections=[-2.09,-1.84,-1.72,-1.62,-1.48,-1.30,-1.12,-.98,-.88,0,.88,.98,1.12,1.30,1.48,1.62,1.72,1.84,2.09].map(section);
+  const sections=[-2.09,-1.84,-1.72,-1.62,-1.48,-1.30,-1.12,-.98,-.88,0,.88,.98,1.12,1.30,1.48,1.62,1.72,1.84,2.09, -1.30-arch,-1.30+arch,1.30-arch,1.30+arch].sort((a,b)=>a-b).map(section);
   for(let i=1;i<sections.length;i++) {
     const a=sections[i-1],b=sections[i];
     for(const sx of [-1,1]) {
@@ -71,32 +72,66 @@ function shape(wagon:boolean) {
   for(const sx of [-1,1])trimBox(sx*.944,belt+.13,.64,.23,.135,.21);
   let pane=0;
   const glass=(points:Coord[],dir:Coord)=>faces.push({points,dir,finish:"glass",pane:pane++});
+  function cabPanel(points:Coord[],dir:Coord) {
+    if(model!=="van") {glass(points,dir);return;}
+    const [a,b,c,d]=points;
+    const edge=(bottom:Coord,top:Coord):Coord=>bottom.map((n,i)=>n+.71*(top[i]-n)) as Coord;
+    const left=edge(a,d),right=edge(b,c);
+    glass([a,b,right,left],dir);
+    face([left,right,c,d],dir);
+  }
   for(const sx of [-1,1]) {
-    const posts=[[tail,rearRoof],...(wagon?[[-1.10,-1.07]]:[]),[-.12,-.17],[cowl,frontRoof]];
+    const quarter=model==="wagon" || model==="suv";
+    const posts=[[tail,rearRoof],...(quarter?[[-1.10,-1.07]]:[]),[pillar,pillar-.05],[cowl,frontRoof]];
     for(const [bottom,top] of posts) {
       const w=bottom===tail?.06:bottom===-1.10?.029:.046;
-      face([[sx*.835,belt,bottom-w],[sx*.835,belt,bottom+w],[sx*.674,roof,top+w],[sx*.674,roof,top-w]],[sx,.2,0],"trim");
+      face([[sx*.835,belt,bottom-w],[sx*.835,belt,bottom+w],[sx*(topWidth+.024),roof,top+w],[sx*(topWidth+.024),roof,top-w]],[sx,.2,0],"trim");
     }
     for(let i=1;i<posts.length;i++) {
       const a=posts[i-1],b=posts[i];
-      glass([[sx*.81,belt,a[0]],[sx*.81,belt,b[0]],[sx*.65,roof,b[1]],[sx*.65,roof,a[1]]],[sx,.2,0]);
+      const points:Coord[]=[[sx*.81,belt,a[0]],[sx*.81,belt,b[0]],[sx*topWidth,roof,b[1]],[sx*topWidth,roof,a[1]]];
+      if(model==="van" && i===1)face(points,[sx,.2,0]);
+      else cabPanel(points,[sx,.2,0]);
     }
   }
-  for(const [bottom,top,dir] of [[cowl,frontRoof,1],[tail,rearRoof,-1]])
-    glass([[-.81,belt,bottom],[.81,belt,bottom],[.65,roof,top],[-.65,roof,top]],[0,1,dir]);
+  for(const [bottom,top,dir] of [[cowl,frontRoof,1],[tail,rearRoof,-1]]) {
+    const points:Coord[]=[[-.81,belt,bottom],[.81,belt,bottom],[topWidth,roof,top],[-topWidth,roof,top]];
+    if(model==="van" && dir<0)face(points,[0,0,-1]);
+    else cabPanel(points,[0,1,dir]);
+  }
+  if(model==="suv") {
+    // The rear-mounted spare is separate from the tailgate glass.
+    const ring=(radius:number,z:number):Coord[]=>Array.from({length:18},(_,i)=>{
+      const a=i*Math.PI/9;
+      return [.04+radius*Math.cos(a),1.08+radius*Math.sin(a),z];
+    });
+    const back=ring(.39,-1.97), tread=ring(.39,-2.27), rim=ring(.325,-2.32);
+    for(let i=0;i<back.length;i++) {
+      const j=(i+1)%back.length, outward:Coord=[tread[i][0]-.04,tread[i][1]-1.08,0];
+      face([back[i],back[j],tread[j],tread[i]],outward,"rubber");
+      face([tread[i],tread[j],rim[j],rim[i]],[0,0,-1],"rubber");
+    }
+    face(rim,[0,0,-1],"rubber");
+    face(ring(.195,-2.328),[0,0,-1],"metal");
+    for(let i=0;i<5;i++) {
+      const angle=i*2*Math.PI/5;
+      const hole=ring(.038,-2.330).map(([x,y,z]):Coord=>[x+.12*Math.cos(angle),y+.12*Math.sin(angle),z]);
+      face(hole,[0,0,-1],"rubber");
+    }
+  }
   // Use the top of the roof's snow layer for its impact surface.
-  face([[-.67,roof+.060,rearRoof-.02],[.67,roof+.060,rearRoof-.02],[.67,roof+.060,frontRoof+.02],[-.67,roof+.060,frontRoof+.02]],[0,1,0],"roof");
+  face([[-(topWidth+.02),roof+.060,rearRoof-.02],[topWidth+.02,roof+.060,rearRoof-.02],[topWidth+.02,roof+.060,frontRoof+.02],[-(topWidth+.02),roof+.060,frontRoof+.02]],[0,1,0],"roof");
   return faces;
 }
-const sedan=shape(false), wagon=shape(true);
-export const carSurfaces=(side:number)=>side>0?wagon:sedan;
+const bodies={sedan:shape("sedan"),wagon:shape("wagon"),suv:shape("suv"),van:shape("van")};
+export const carSurfaces=(model:CarModel)=>bodies[model];
 function triangles(faces:Surface[]) {
   return faces.flatMap(f=>f.points.slice(2).map((c,i)=>{
     const a=f.points[0], u=sub(f.points[i+1],a), v=sub(c,a);
     return {a,u,v,n:cross(u,v),pane:f.pane,headlight:f.headlight};
   }));
 }
-const sedanTriangles=triangles(sedan), wagonTriangles=triangles(wagon);
+const collision={sedan:triangles(bodies.sedan),wagon:triangles(bodies.wagon),suv:triangles(bodies.suv),van:triangles(bodies.van)};
 
 export class CarDamage {
   readonly byCar=new Map<string,Damage>();
@@ -128,15 +163,17 @@ export class CarDamage {
     let best=limit, hit:CarHit|undefined;
     const horizontal=direction.x**2+direction.z**2;
     for(const car of cars) {
+      if(car.kind!=="car")continue;
       const dx=car.x-origin.x, dz=car.z-origin.z;
       const t=horizontal ? Math.max(0,Math.min(best,(dx*direction.x+dz*direction.z)/horizontal)) : 0;
       if((dx-t*direction.x)**2+(dz-t*direction.z)**2>2.45**2)continue;
-      const {side}=car, floor=heightAt(car.x,car.z);
-      const o:Coord=[(origin.x-car.x)*side,origin.y-floor,(origin.z-car.z)*side];
-      const d:Coord=[direction.x*side,direction.y,direction.z*side];
+      const yaw=carYaw(car), cos=Math.cos(yaw), sin=Math.sin(yaw), floor=heightAt(car.x,car.z);
+      const o:Coord=[-dx*cos+dz*sin,origin.y-floor,-dx*sin-dz*cos];
+      const d:Coord=[direction.x*cos-direction.z*sin,direction.y,direction.x*sin+direction.z*cos];
       // Reject rays outside the vehicle's bounding box before testing panels.
       let near=0, far=best;
-      const lo=[-1.07,.23,-2.17], hi=[1.07,2.03,2.17];
+      const model=carModel(car);
+      const lo=[-1.07,.23,model==="suv" ? -2.34 : -2.17], hi=[1.07,carProfiles[model].roof+.07,2.17];
       for(let i=0;i<3;i++) {
         if(Math.abs(d[i])<1e-8) {if(o[i]<lo[i] || o[i]>hi[i])far=-1;}
         else {
@@ -146,7 +183,7 @@ export class CarDamage {
       }
       if(near>far)continue;
       const key=carKey(car), damage=this.byCar.get(key);
-      for(const {a,u,v,n,pane,headlight} of side>0?wagonTriangles:sedanTriangles) {
+      for(const {a,u,v,n,pane,headlight} of collision[model]) {
         if(pane!==undefined && damage?.panes.includes(pane))continue;
         if(headlight && damage?.brokenLights?.includes(headlight))continue;
         const denom=dot(n,d);
@@ -158,7 +195,7 @@ export class CarDamage {
         const k=(denom>0?-1:1)/Math.hypot(...n);
         best=t;
         hit={key,pane,headlight,point:{x:origin.x+t*direction.x,y:origin.y+t*direction.y,z:origin.z+t*direction.z},
-          normal:{x:n[0]*side*k,y:n[1]*k,z:n[2]*side*k}};
+          normal:{x:(n[0]*cos+n[2]*sin)*k,y:n[1]*k,z:(n[2]*cos-n[0]*sin)*k}};
       }
     }
     return hit && {hit,distance:best};

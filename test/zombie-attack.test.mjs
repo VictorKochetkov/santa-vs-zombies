@@ -4,7 +4,8 @@ import { Defense } from "../src/defense.ts";
 import { attacks, strikePose } from "../src/zombie-attack.ts";
 import { zombieProfession, zombieVariation } from "../src/zombie-variation.ts";
 
-const still = {move:{x:0,z:0},fire:false};
+// Exercise the zombie attack clock independently of the player’s automatic shove.
+const tickHorde = (game, dt) => game.advanceHorde(dt, {x:0,z:0}, [game]);
 function encounter(style) {
   const game = new Defense(()=>true,()=>.42,()=>false);
   game.start();
@@ -14,7 +15,7 @@ function encounter(style) {
   const zombie = {id,kind,x:0,z:-.75,speed:0,facing:0,health:3,flash:0};
   if (style === "cyclePass") zombie.ride = "cyclist";
   game.zombies.push(zombie);
-  game.step(1/60,still);
+  tickHorde(game,1/60);
   return {game,zombie};
 }
 
@@ -23,19 +24,19 @@ for (const style of Object.keys(attacks)) {
     const {game,zombie} = encounter(style);
     assert.equal(zombie.attack.style,style);
     const timing = attacks[style];
-    game.step(timing.windup,still);
+    tickHorde(game,timing.windup);
     assert.equal(game.health,100);
     assert.equal(strikePose(zombie.attack).windup,1);
-    game.step(timing.impact-timing.windup-.001,still);
+    tickHorde(game,timing.impact-timing.windup-.001);
     assert.equal(game.health,100);
-    game.step(.00101,still);
+    tickHorde(game,.00101);
     assert.equal(game.health,84);
     assert.ok(strikePose(zombie.attack).strike>.999);
     game.hurt=0;
-    game.step(timing.repeat,still);
+    tickHorde(game,timing.repeat);
     assert.equal(game.health,84);
     assert.equal(zombie.attack,undefined);
-    game.step(1/60,still);
+    tickHorde(game,1/60);
     assert.equal(zombie.attack.age,0);
   });
 }
@@ -44,7 +45,7 @@ test("leaving reach or circling behind the committed swing avoids damage", () =>
   for (const z of [3,-1.2]) {
     const {game,zombie} = encounter("walker");
     game.player.z=z;
-    for(let i=0;i<35;i++) game.step(1/60,still);
+    for(let i=0;i<35;i++) tickHorde(game,1/60);
     assert.equal(game.health,100);
     assert.ok(zombie.attack.age>attacks.walker.impact);
   }

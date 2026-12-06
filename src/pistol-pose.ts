@@ -15,7 +15,7 @@ export function mountPistol(pistol: TransformNode) {
 type Joint = { node: TransformNode };
 type Arm = { side: number; shoulder: Joint; elbow: Joint; wrist: Joint };
 
-function poseArm({ side, shoulder, elbow, wrist }: Arm) {
+export function poseArm({ side, shoulder, elbow, wrist }: Arm) {
   const upperBind = elbow.node.position.normalizeToNew();
   const lowerBind = wrist.node.position.normalizeToNew();
   const upperLength = elbow.node.position.length();

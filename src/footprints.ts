@@ -7,7 +7,8 @@ import { groundExposure } from "./world";
 import { heightAt } from "./park-layout";
 
 const lifetime = 34;
-const capacity = 144;
+const bootSlots = 144, bladeSlots = 384;
+const capacity = bootSlots + bladeSlots;
 const subdivisions = 4;
 const row = subdivisions + 1;
 const verticesPerPrint = row * row;
@@ -50,6 +51,13 @@ void main() {
   if (state.y == 0.0 || age >= ${lifetime}.0) discard;
 
   vec2 p = soleUV * 2.0 - 1.0;
+  if (state.y < -1.0) {
+    float groove = 1.0 - smoothstep(.08,.84,abs(p.x));
+    float lip = 1.0 - smoothstep(.1,.45,abs(p.x-.60));
+    float fade = 1.0 - smoothstep(5.0,${lifetime}.0,age);
+    gl_FragColor = vec4(mix(vec3(.32,.54,.67),vec3(.88,.97,1.),lip), max(groove*.68,lip*.76)*fade);
+    return;
+  }
   bool ski = state.y < 0.0;
   float shape = ski ? 1.0 - smoothstep(.62,1.0,abs(p.x)) : sole(p);
   float rim = ski ? 0.0 : sole(p + vec2(0.085, -0.052)) * (1.0 - shape);
@@ -104,35 +112,43 @@ export function createFootprints(scene: Scene) {
   mesh.material = shader;
   mesh.freezeWorldMatrix();
   void shader.forceCompilationAsync(mesh).catch(() => {});
-  let slot = 0;
+  let slot = 0, bladeSlot = 0;
+  let dirty = false;
   let visibleUntil = 0;
 
   return {
-    stamp(contact: Footfall, seconds: number, ski = false) {
+    stamp(contact: Footfall, seconds: number, ski = false, bladeLength?: number) {
+      const blade = bladeLength !== undefined;
+      const indexSlot = blade ? bootSlots + bladeSlot : slot;
       const sin = Math.sin(contact.angle);
       const cos = Math.cos(contact.angle);
       const opacity = (0.56 + 0.09 * contact.running) * (1 - 0.85 * groundExposure(contact.x, contact.z));
       for (let z = 0; z < row; z++) {
-        const forward = (z / subdivisions - 0.5) * (ski ? .62 : .47) + .045;
+        const forward = (z / subdivisions - 0.5) * (bladeLength ?? (ski ? .62 : .47)) + (blade ? 0 : .045);
         for (let x = 0; x < row; x++) {
-          const across = (x / subdivisions - 0.5) * (ski ? .092 : .29);
+          const across = (x / subdivisions - 0.5) * (blade ? .058 : ski ? .092 : .29);
           const worldX = contact.x + across * cos + forward * sin;
           const worldZ = contact.z - across * sin + forward * cos;
-          const index = slot * verticesPerPrint + z * row + x;
+          const index = indexSlot * verticesPerPrint + z * row + x;
           positions[index * 3] = worldX;
-          positions[index * 3 + 1] = heightAt(worldX, worldZ) + 0.013 + slot * 0.000002;
+          positions[index * 3 + 1] = heightAt(worldX, worldZ) + 0.013 + indexSlot * 0.000002;
           positions[index * 3 + 2] = worldZ;
           state[index * 2] = seconds;
-          state[index * 2 + 1] = ski ? -.45*opacity : opacity;
+          state[index * 2 + 1] = blade ? -2 : ski ? -.45*opacity : opacity;
         }
       }
-      mesh.updateVerticesData("position", positions);
-      mesh.updateVerticesData("footprintState", state);
-      slot = (slot + 1) % capacity;
+      dirty = true;
+      if (blade) bladeSlot = (bladeSlot + 1) % bladeSlots;
+      else slot = (slot + 1) % bootSlots;
       visibleUntil = seconds + lifetime;
     },
 
     update(seconds: number, daylight: number) {
+      if (dirty) {
+        mesh.updateVerticesData("position", positions);
+        mesh.updateVerticesData("footprintState", state);
+        dirty = false;
+      }
       mesh.isVisible = seconds < visibleUntil;
       shader.setFloat("worldSeconds", seconds);
       shader.setFloat("daylight", daylight);

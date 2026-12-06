@@ -45,11 +45,13 @@ test("in co-op a closer car receives the shot before the zombie",()=>{
   assert.equal(m.carDamage.byCar.get(shot.carHit.key).panes.length,1);
 });
 
-for(const side of [-1,1])test("a shot takes out just the lens it hits, orientation "+side,()=>{
-  const damage=new CarDamage(), car={x:4,z:9,side,kind:"car",running:true};
+for(const side of [-1,1])for(const tilt of [0,.16])test("a shot takes out just the lens it hits, orientation "+side+" tilt "+tilt,()=>{
+  const damage=new CarDamage(), car={x:4,z:9,side,tilt,kind:"car",running:true};
   const floor=heightAt(car.x,car.z);
-  const aim=(x,zSign=1)=>damage.pick([car],{x:car.x+x*side,y:floor+.70,z:car.z+4*side*zSign},
-    {x:0,y:0,z:-side*zSign},7).hit;
+  const sin=side*Math.sin(tilt), cos=side*Math.cos(tilt);
+  const aim=(x,zSign=1)=>damage.pick([car],
+    {x:car.x+x*cos+4*zSign*sin,y:floor+.70,z:car.z-x*sin+4*zSign*cos},
+    {x:-sin*zSign,y:0,z:-cos*zSign},7).hit;
   const left=aim(-.54),right=aim(.54);
   assert.equal(left.headlight,"left");
   assert.equal(right.headlight,"right");
@@ -77,4 +79,19 @@ test("small and large parking lots regenerate the same mix of running and stoppe
     assert.ok(cars().some(c=>!c.running));
     assert.deepEqual(cars(),cars());
   }
+});
+
+test("large lots include an SUV and a panel van with distinct hit surfaces",()=>{
+  const models=parkFixtures({x:0,z:-1}).filter(f=>f.kind==="car").map(c=>c.model);
+  for(const model of ["suv","van"])assert.ok(models.includes(model));
+  const damage=new CarDamage(),floor=heightAt(0,0);
+  const car=model=>({kind:"car",model,x:0,z:0,side:1,running:false});
+  const side=(model,h,z)=>damage.pick([car(model)],{x:3,y:floor+h,z},{x:-1,y:0,z:0},5)?.hit;
+  const loadBay=side("van",2.13,-1);
+  assert.ok(loadBay && loadBay.pane===undefined);
+  assert.equal(side("suv",2.13,-1),undefined);
+  assert.ok(side("suv",1.56,-.63).pane!==undefined);
+  assert.ok(side("van",1.56,.69).pane!==undefined);
+  const spare=damage.pick([car("suv")],{x:.04,y:floor+1.08,z:-4},{x:0,y:0,z:1},5).hit;
+  assert.ok(spare.point.z< -2.31 && spare.pane===undefined);
 });

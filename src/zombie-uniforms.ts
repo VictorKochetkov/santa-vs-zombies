@@ -1,3 +1,4 @@
+import type { BandMember } from "./band-encounter";
 import { cloth, fleece, plain, type Outfit, type Section } from "./character-surface";
 
 type Uniform = {
@@ -338,8 +339,8 @@ const bearMascot: Uniform = {
   },
 };
 
-function racingSuit(cyclist: boolean): Uniform {
-  const color = cyclist ? "#d78b2e" : "#268f9d";
+function racingSuit(cyclist: boolean, skater = false): Uniform {
+  const color = skater ? "#9c426c" : cyclist ? "#d78b2e" : "#268f9d";
   return {
     sleeveColor: color, trousers: "#293d50",
     jacket(mesh) {
@@ -365,5 +366,25 @@ function racingSuit(cyclist: boolean): Uniform {
   };
 }
 
-export const uniforms = { skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, chef, soldier, police, doctor, firefighter, hockeyPlayer };
+export function musicianUniform(member:BandMember):Uniform {
+  return {
+    sleeveColor:member.shirt, trousers:"#40434c",
+    jacket(mesh) {
+      jacket(mesh,member.shirt,-.10);
+      for(const side of [-1,1]) mesh.panel(0,[[.27,.012,.014,.134,side*.084],
+        [.439,.016,.018,.104,side*.143]],null,"#302e38",plain);
+    },
+    sleeve() {},
+    headwear(mesh) {
+      if(member.role==="bass") mesh.panel(0,[[.118,.038,.108],[.23,.030,.105],
+        [.30,.013,.064]],null,"#bf4e68",fleece);
+      else if(member.role==="drums") mesh.panel(0,[[.084,.119,.122],[.129,.119,.123]],
+        null,"#dd9b50",cloth);
+      else mesh.panel(0,[[-.085,.129,.114,-.017],[.055,.126,.118],[.153,.117,.115],
+        [.206,.080,.088]],null,"#302e38",fleece,{start:.85,span:4.6,sides:24,frayedHem:.024});
+    },
+  };
+}
+
+export const uniforms = { skater: racingSuit(false,true), skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, chef, soldier, police, doctor, firefighter, hockeyPlayer };
 export type { Uniform };

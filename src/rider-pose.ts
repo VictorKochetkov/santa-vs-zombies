@@ -1,3 +1,4 @@
+import { isRinkIce } from "./park-layout";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { armGripSolver } from "./hockey-stick";
@@ -7,11 +8,15 @@ import type { ZombieRide } from "./zombie-types";
 
 type Limb = { side: number; hip: TransformNode; knee: TransformNode; ankle: TransformNode;
   shoulder: TransformNode; elbow: TransformNode; target: Vector3; sole: Quaternion };
-type Track = (x: number, z: number, angle: number) => void;
+export type RiderTrack = (x: number, z: number, angle: number, bladeLength?: number) => void;
 
 export function riderPose(ride: ZombieRide, gear: ReturnType<typeof riderGear>, root: TransformNode,
-  torso: TransformNode, head: TransformNode, limbs: Limb[], phase: number, track?: Track) {
+  torso: TransformNode, head: TransformNode, limbs: Limb[], phase: number, track?: RiderTrack) {
   const bike = ride === "cyclist" ? gear.bicycle(root) : undefined;
+  const skating = ride === "skater";
+  if (skating) for (const limb of limbs) gear.skate(limb.ankle);
+  const lastContact = skating ? limbs.map(() => ({x:0,z:0,down:false})) : undefined;
+  const bladePoint = new Vector3(0,-.136,.032);
   const skis = ride === "skier" ? gear.skis(root) : undefined;
   const solveLeg = legSolver(.394,.356), solveGrip = armGripSolver();
   const upright = Quaternion.Identity(), direction = Vector3.Zero(), hand = Vector3.Zero(), world = Vector3.Zero();
@@ -24,21 +29,23 @@ export function riderPose(ride: ZombieRide, gear: ReturnType<typeof riderGear>, 
     update(distance: number, dt: number, pitch: number, roll: number, neckPitch: number, neckRoll: number, strike: number) {
       // Travel, including interpolation in co-op, drives the hubs, pedals and pole strokes.
       const travel = distance / root.scaling.y;
-      stride += travel * (bike ? 1.65 : 2.85);
+      stride += travel * (bike ? 1.65 : skating ? 2.05 : 2.85);
       wheel += travel / wheelRadius;
       const heading = root.rotation.y;
       const turn = heading - (previousHeading ?? heading);
       previousHeading = heading;
       const rate = dt > 0 ? Math.atan2(Math.sin(turn),Math.cos(turn))/dt : 0;
-      lean += (Math.max(-.25,Math.min(.25,-rate*.12))-lean)*(1-Math.exp(-7*dt));
+      const speed = dt > 0 ? distance/dt : 0;
+      const targetLean = skating ? Math.max(-.46,Math.min(.46,-Math.atan(rate*speed/9.81))) : Math.max(-.25,Math.min(.25,-rate*.12));
+      lean += (targetLean-lean)*(1-Math.exp(-7*dt));
       root.rotation.z = bike ? lean : 0;
       const beat = Math.cos(stride);
       const hipY = bike ? .91 : .73+.024*Math.cos(2*stride);
-      const hipX = bike ? 0 : .065*beat;
+      const hipX = bike ? 0 : .065*beat - (skating ? .25*Math.sin(lean) : 0);
       const hipZ = bike ? -.17 : -.035;
       torso.position.set(hipX,hipY+.027,hipZ);
       torso.rotation.set((bike ? .58 : .29+.055*Math.cos(2*stride))+.5*pitch+.1*strike,
-        bike ? 0 : .11*beat, (bike ? 0 : -.11*beat) + roll*.4);
+        bike ? 0 : .11*beat, (bike ? 0 : -.11*beat) + roll*.4 + (skating ? lean : 0));
       head.rotation.set(-torso.rotation.x*.66+neckPitch*.55,0,neckRoll*.55);
       if (bike) {
         bike.crank.rotation.x = stride;
@@ -54,6 +61,12 @@ export function riderPose(ride: ZombieRide, gear: ReturnType<typeof riderGear>, 
             crankZ-.05+side*crankRadius*beat);
           limb.sole.copyFrom(upright);
           hand.set(side*.245,gripY,gripZ);
+        } else if (skating) {
+          const push = (1 + side*beat)*.5;
+          const lift = Math.max(0,side*Math.sin(stride));
+          limb.target.set(side*(.10+.22*push),.137+.075*lift,.13-.28*push);
+          Quaternion.RotationYawPitchRollToRef(side*.38*push,0,0,limb.sole);
+          hand.set(side*(.29+.12*push),.96+.06*lift,.13+.27*side*beat+.15*strike);
         } else if (skis) {
           const {ski,pole} = skis[i];
           const swing = side*beat, recovery = Math.max(0,-side*Math.sin(stride));
@@ -76,6 +89,22 @@ export function riderPose(ride: ZombieRide, gear: ReturnType<typeof riderGear>, 
           }
         }
         solveLeg(hip.position,limb.target,limb.sole,upright,hip,knee,ankle,0,0,0);
+        if (lastContact && track) {
+          const last = lastContact[i];
+          Vector3.TransformCoordinatesToRef(bladePoint,ankle.computeWorldMatrix(true),world);
+          const down = side*Math.sin(stride) <= .08 && isRinkIce(world);
+          if (down && last.down && distance>0) {
+            const dx = world.x-last.x, dz = world.z-last.z;
+            const length = Math.hypot(dx,dz);
+            if (length >= .11) {
+              if (length < .85) track(last.x+dx*.5,last.z+dz*.5,Math.atan2(dx,dz),length);
+              last.x = world.x; last.z = world.z;
+            }
+          } else {
+            last.x = world.x; last.z = world.z;
+          }
+          last.down = down;
+        }
         Vector3.TransformCoordinatesToRef(hand,root.getWorldMatrix(),world);
         Vector3.TransformCoordinatesToRef(world,inverse,hand);
         solveGrip(limb,hand);

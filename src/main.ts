@@ -1,9 +1,11 @@
+import { handRecoverAt } from "./shove";
 import { activateParkObject, isActive, nearbyParkObject, type ParkAction } from "./park-actions";
 import { createParkEffects, engineIdle, honk } from "./park-effects";
 import { Coop } from "./coop";
 import { createFireAxe } from "./axe-model";
 import { createStick } from "./stick-model";
 import { CreatePickingRay, Ray } from "@babylonjs/core/Culling/ray";
+import { createBloodSpray } from "./blood-spray";
 import { createBloodTracks } from "./blood-tracks";
 import "./style.css";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -12,7 +14,9 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Scene } from "@babylonjs/core/scene";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { SnowmanDamage } from "./snowman-damage";
+import { TreeDamage } from "./tree-damage";
+import { paneDistance } from "./lamp-glass";
+import { fixtureKey, FixtureDamage } from "./snowman-damage";
 import { createTracers } from "./tracers";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Light } from "@babylonjs/core/Lights/light";
@@ -63,11 +67,12 @@ function start() {
     lamp.range=8.5; lamp.intensity=.55; lamp.falloffType=Light.FALLOFF_STANDARD;
     return lamp;
   });
-  const snowmen = new SnowmanDamage();
+  const treeDamage=new TreeDamage();
+  const snowmen = new FixtureDamage();
   let fixtures = new SpatialIndex<ParkFixture>(3);
   let trees = new SpatialIndex<Tree>(3);
   const walkable = (p: Point) => trees.nearby(p, .6).every(tree =>
-    (p.x-tree.x)**2 + (p.z-tree.z)**2 > (.21+tree.size*.18)**2) && fixtures.nearby(p,fixtureSearchRadius).every(f=>snowmen.cleared(f) || !blocksPassage(p,f));
+    treeDamage.fallen.has(tree.id) || (p.x-tree.x)**2 + (p.z-tree.z)**2 > (.21+tree.size*.18)**2) && fixtures.nearby(p,fixtureSearchRadius).every(f=>snowmen.cleared(f) || !blocksPassage(p,f));
   function outsideView(p: Point) {
     const dx = p.x - target.x, dz = p.z - target.z;
     const across = dx * view.right.x + dz * view.right.z;
@@ -120,16 +125,30 @@ function start() {
   scene.activeCamera = camera;
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
   camera.minZ = .1; camera.maxZ = 200;
-  const parkEffects = createParkEffects(scene,snowmen);
+  const parkEffects = createParkEffects(scene,snowmen,()=>game.band);
   const engines=engineIdle();
   document.addEventListener("visibilitychange",()=>{ if (document.hidden) engines.stop(); });
   window.addEventListener("blur",engines.stop);
-  const terrain = createWinterScenery(scene,world,focus,offset.clone().normalize(),()=>0,light.cast,parkEffects);
+  const terrain = createWinterScenery(scene,world,focus,offset.clone().normalize(),treeDamage,()=>time,light.cast,parkEffects);
+  let nearbyLamps:ParkFixture[]=[];
+  let previousBroken=snowmen.broken, previousBrokenCount=-1;
+  function refreshLampLights() {
+    previousBroken=snowmen.broken;
+    previousBrokenCount=previousBroken.size;
+    const working=nearbyLamps.filter(lamp=>!previousBroken.has(fixtureKey(lamp)));
+    for (const [i,light] of lampLights.entries()) {
+      const lamp = working[i]; light.setEnabled(!!lamp);
+      if (!lamp) continue;
+      light.position.set(lamp.x,heightAt(lamp.x,lamp.z)+3.27,lamp.z);
+    }
+  }
   let nearbyCars:ParkFixture[]=[];
+  let treeRevision=-1;
   let terrainX = Infinity, terrainZ = Infinity, previousRadius = 0;
   function streamPark(radius: number) {
     const {x,z} = game.player;
-    if (Math.hypot(x-terrainX,z-terrainZ) < 4 && previousRadius === radius) return;
+    if (Math.hypot(x-terrainX,z-terrainZ) < 4 && previousRadius === radius && treeRevision===treeDamage.revision) return;
+    treeRevision=treeDamage.revision;
     terrain(game.player,radius);
     fixtures = new SpatialIndex<ParkFixture>(3);
     const lamps: ParkFixture[] = [];
@@ -147,11 +166,8 @@ function start() {
     nearbyCars=cars;
     parkEffects.setCars(cars);
     lamps.sort((a,b)=>distanceSquared(a,game.player)-distanceSquared(b,game.player));
-    for (const [i,light] of lampLights.entries()) {
-      const lamp = lamps[i]; light.setEnabled(!!lamp);
-      if (!lamp) continue;
-      light.position.set(lamp.x,heightAt(lamp.x,lamp.z)+3.27,lamp.z);
-    }
+    nearbyLamps=lamps;
+    refreshLampLights();
     terrainX = x; terrainZ = z; previousRadius = radius;
   }
   const snow = createSnow(el<HTMLCanvasElement>("flurries"));
@@ -235,14 +251,22 @@ function start() {
     while (ammoLabels.length > count) ammoLabels.pop()!.remove();
   }
 
+  const spray = createBloodSpray(scene);
   const blood = createBloodTracks(scene);
   const impactSnow = createSnowDust(scene);
   function landInSnow(x: number,z: number,angle: number) {
-    blood.stamp(x,z,angle,true,time);
     impactSnow.kick({x,z,angle,running:1},time);
   }
-  const makeZombie = zombieFactory(scene,light.cast,(x,z,angle) => footprints.stamp({x,z,angle,running:0},time,true));
+  const makeZombie = zombieFactory(scene,light.cast,(x,z,angle,bladeLength) => footprints.stamp({x,z,angle,running:0},time,true,bladeLength));
   const models = new Map<number,ReturnType<typeof makeZombie>>();
+  const bodies: ReturnType<ReturnType<typeof makeZombie>["freezeBody"]>[] = [];
+  function clearZombieModels() {
+    spray.clear();
+    for (const model of models.values()) model.dispose();
+    models.clear();
+    for (const body of bodies) body.dispose();
+    bodies.length = 0;
+  }
   const preview: Zombie[] = [
     {kind:"walker",id:-1,x:-1.9,z:-1.5,health:1,maxHealth:1,speed:.7,facing:2.1,flash:0},
     {kind:"brute",id:-2,x:-2.3,z:1.04,health:1,maxHealth:1,speed:.8,facing:2.5,flash:0},
@@ -271,9 +295,11 @@ function start() {
     for (const impact of shot.pellets ?? [shot]) {
       const from = impact.muzzle ? new Vector3(impact.muzzle.x, impact.muzzle.y, impact.muzzle.z) : local ? avatar.muzzle() : new Vector3(shot.from.x,heightAt(shot.from.x,shot.from.z)+1.2,shot.from.z);
       const to = new Vector3(impact.to.x, impact.to.y ?? (heightAt(impact.to.x, impact.to.z) + 1.2), impact.to.z);
+      if (impact.hit) spray.burst(from, to, firedAt);
       const forward = (to.x-from.x)*(to.x-impact.from.x) + (to.z-from.z)*(to.z-impact.from.z);
       if (forward > 0) {
-        snowmen.shoot(from,to);
+        if(!coop.connected)treeDamage.shoot(world,shot.weapon,from,to,firedAt);
+        if(!coop.connected)snowmen.shoot(from,to);
         tracers.add(from, to, firedAt);
       }
     }
@@ -343,7 +369,8 @@ function start() {
     enableAudio();
     action.disabled = coopButton.disabled = true;
     el("coop-status").textContent="Подключение…";
-    coop.connect(roomParam(),(code,damage,broken)=>{
+    coop.connect(roomParam(),(code,damage,broken,falls)=>{
+      treeDamage.reset(falls);
       snowmen.reset(broken);
       parkEffects.damage.clear();
       for(const [key,state] of damage) {
@@ -364,6 +391,8 @@ function start() {
         if(!parkActions.some(old=>old.x===a.x && old.z===a.z && old.started===a.started)) soundHorn(a);
       }
       parkActions=state.parkActions ?? [];
+      for(const [key,direction] of state.breaks ?? [])snowmen.break(key,direction);
+      for(const fall of state.treeFalls ?? [])treeDamage.fell(fall,time);
       for(const {id,shot} of state.shots){
         showShot(shot,time,id===coop.id);
         for(const impact of shot.pellets??[shot]){
@@ -377,11 +406,13 @@ function start() {
       invite.hidden=true;
       for(const model of remotePlayers.values())model.dispose();
       remotePlayers.clear();
+      clearZombieModels();
       game.phase="ready"; action.disabled=false; screen();
       el("coop-status").textContent="Соединение закрыто. Проверьте ссылку или создайте новую комнату.";
       const url=new URL(location.href);url.searchParams.delete("room");history.replaceState(null,"",url);
       coopButton.textContent="Создать комнату";
       parkActions=[];
+      treeDamage.reset();
       snowmen.reset();
       parkEffects.damage.clear();
       game = new Defense(walkable, Math.random, outsideView);
@@ -393,10 +424,10 @@ function start() {
     enableAudio();
     if (paused) { togglePause(); return; }
     if (game.phase === "lost") {
-      for (const model of models.values()) model.dispose();
-      models.clear();
+      clearZombieModels();
       blood.clear();
       parkActions=[];
+      treeDamage.reset();
       snowmen.reset();
       parkEffects.damage.clear();
       game = new Defense(walkable, Math.random, outsideView);
@@ -554,8 +585,20 @@ function start() {
     const cursorRay = cursor && CreatePickingRay(scene,cursor.x,cursor.y,null,camera);
     const zombieUnderCursor = cursorRay && pickLiving(cursorRay);
     const carUnderCursor = cursorRay && parkEffects.damage.pick(nearbyCars,cursorRay.origin,cursorRay.direction,zombieUnderCursor?.distance ?? camera.maxZ);
-    const underCursor = carUnderCursor ? undefined : zombieUnderCursor;
-    const surfacePoint = carUnderCursor?.hit.point ?? underCursor?.point;
+    let lampPoint:Vector3|undefined;
+    if(cursorRay) {
+      let nearest=carUnderCursor?.distance ?? zombieUnderCursor?.distance ?? camera.maxZ;
+      for(const lamp of nearbyLamps) {
+        if(snowmen.broken.has(fixtureKey(lamp)))continue;
+        const distance=paneDistance(lamp,cursorRay.origin,cursorRay.direction,nearest);
+        if(distance!==undefined) {
+          nearest=distance;
+          lampPoint=cursorRay.origin.add(cursorRay.direction.scale(distance));
+        }
+      }
+    }
+    const underCursor = lampPoint || carUnderCursor ? undefined : zombieUnderCursor;
+    const surfacePoint = lampPoint ?? carUnderCursor?.hit.point ?? underCursor?.point;
     const point = surfacePoint ?? (cursor && aimPoint(cursor));
     const trace: TraceShot = (origin, facing, range, yawOffset = 0, pitchOffset = 0) => {
       avatar.equip(game.weapon);
@@ -584,7 +627,8 @@ function start() {
     };
     if (coop.connected && playing()) {
       const active=game.health>0 && document.hasFocus() && !document.hidden;
-      const pitch=carUnderCursor && point ? Math.atan2(carUnderCursor.hit.point.y-heightAt(game.player.x,game.player.z)-1.2,Math.hypot(point.x-game.player.x,point.z-game.player.z)) : 0;
+      const raisedAim=lampPoint ?? carUnderCursor?.hit.point;
+      const pitch=raisedAim && point ? Math.atan2(raisedAim.y-heightAt(game.player.x,game.player.z)-1.2,Math.hypot(point.x-game.player.x,point.z-game.player.z)) : 0;
       coop.send(dt,active?move:{x:0,z:0},active && point ? Math.atan2(point.x-game.player.x,point.z-game.player.z) : game.facing,active && keys.fire,pitch);
     } else if (playing()) {
       accumulator += dt;
@@ -631,16 +675,37 @@ function start() {
       Object.assign(previousStep,game.player);
       Object.assign(renderedPlayer,game.player);
     }
+    const shoveLag = (1-alpha) * (coop.connected ? 1/15 : 1/60);
     frame(dt);
+    const zombies = game.phase === "ready" ? preview : game.zombies;
+    for (const [id,model] of models) {
+      if (model.falling) {
+        if (model.update(time,landInSnow)) continue;
+        bodies.push(model.freezeBody());
+        models.delete(id);
+      } else if (!zombies.some(z=>z.id===id)) {
+        model.dispose();
+        models.delete(id);
+      }
+    }
+    for (const zombie of zombies) {
+      let model = models.get(zombie.id);
+      if (!model) { model = makeZombie(zombie, game.crowdSeed); models.set(zombie.id,model); }
+      model.update(time,landInSnow,alpha,coop.connected && playing() ? Math.min(.067,(performance.now()-coop.lastSnapshot)/1000) : 0, shoveLag);
+    }
+    function contactFor(hero: {elapsed:number; shoveAt:number; shoveHeading:number; shoveTargetId?:number}) {
+      if (hero.shoveTargetId !== undefined && hero.elapsed-hero.shoveAt-shoveLag < handRecoverAt)
+        return models.get(hero.shoveTargetId)?.chestContact(hero.shoveHeading);
+    }
     for (const [id,model] of remotePlayers) if(!coop.heroes[id] || !coop.heroes[id].health){model.dispose();remotePlayers.delete(id);}
     for (const [id,h] of Object.entries(coop.heroes)){
       if(id===coop.id || !h.health)continue;
       let model=remotePlayers.get(id);
       if(!model){model=createPlayer(scene,()=>{},light.cast,stickTemplate.clone("partner stick"),axeTemplate.clone("partner axe"));remotePlayers.set(id,model);}
-      model.equip(h.weapon);model.update(h.player,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined);
+      model.equip(h.weapon);model.update(h.player,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, undefined, 0, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h));
     }
     avatar.equip(game.weapon);
-    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.meleeWeapon,game.swingStrength,game.pump,move);
+    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.meleeWeapon,game.swingStrength,game.pump,move,game.elapsed-game.shoveAt-shoveLag,game.shoveHeading,contactFor(game));
     const aimTarget = playing() && (game.meleeWeapon ? game.meleeTarget() : trace(game.player, game.facing, weapons[game.weapon].range).contact?.zombie);
     drawReticle(cursor, !!aimTarget);
     if (playing()) {
@@ -650,19 +715,10 @@ function start() {
     }
     for (const fired of shots) showShot(fired.shot, fired.time);
     tracers.update(time, 2 * camera.orthoTop! / canvas.clientHeight);
-    const zombies = game.phase === "ready" ? preview : game.zombies;
-    for (const [id,model] of models) {
-      if (model.falling ? !model.update(time,landInSnow) : !zombies.some(z=>z.id===id)) {
-        model.dispose();
-        models.delete(id);
-      }
-    }
     let visibleBars = 0;
     for (const zombie of zombies) {
-      let model = models.get(zombie.id);
-      if (!model) { model = makeZombie(zombie, game.crowdSeed); models.set(zombie.id,model); }
+      const model = models.get(zombie.id)!;
       model.setTargeted(zombie === aimTarget);
-      model.update(time,landInSnow,alpha,coop.connected && playing() ? Math.min(.067,(performance.now()-coop.lastSnapshot)/1000) : 0);
       if (playing() && zombie.health > 0 && (zombie.health < zombie.maxHealth || zombie === aimTarget)) {
         let bar = healthBars.children.item(visibleBars) as HTMLProgressElement | null;
         if (!bar) {
@@ -706,7 +762,8 @@ function start() {
     }
     const parkTime=game.elapsed+(coop.connected && playing() ? Math.min(.13,(performance.now()-coop.lastSnapshot)/1000) : 0);
     if (!coop.connected) parkActions=parkActions.filter(a=>isActive(a,parkTime));
-    parkEffects.update(time,parkTime,parkActions);
+    if(previousBroken!==snowmen.broken || previousBrokenCount!==snowmen.broken.size)refreshLampLights();
+    parkEffects.update(time);
     const nearestEngine = playing() && document.hasFocus() && !document.hidden
       ? Math.sqrt(parkEffects.runningCars.reduce((best,c)=>Math.min(best,distanceSquared(c,game.player)),Infinity)) : Infinity;
     engines.update(audio,nearestEngine);
@@ -715,8 +772,9 @@ function start() {
     if(nearby) {
       const busy=parkActions.some(a=>a.x===nearby.x && a.z===nearby.z && isActive(a,parkTime));
       interactButton.disabled=busy;
-      interactLabel.textContent=nearby.kind==="car" ? (busy ? "Гудок" : "Посигналить") : (busy ? "Карусель кружится" : "Раскрутить карусель");
+      interactLabel.textContent=busy ? "Гудок" : "Посигналить";
     }
+    spray.update(time);
     blood.update(time);
     impactSnow.update(time,1);
     footprints.update(time,1);

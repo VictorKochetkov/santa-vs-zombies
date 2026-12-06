@@ -1,15 +1,18 @@
 import type { CarHit } from "./car-damage.ts";
-import { isRinkIce } from "./park-layout.ts";
+import { bandMembers, landing, landsAt, nearBand, type BandMember, type BandAlarm } from "./band-encounter.ts";
+import { bandstand, parkSite, roundRinkRadius, isRinkIce } from "./park-layout.ts";
 import { fieldWeapons, pumpTiming, pumpTravel, shellSeatProgress, weaponPriority, weapons, type WeaponId } from "./weapons.ts";
 import { ForestGroups } from "./forest-groups.ts";
 import { zombieTraits, type ZombieKind, type ZombieRide } from "./zombie-types.ts";
 import { attacks, type ZombieAttack } from "./zombie-attack.ts";
 import { Waves } from "./waves.ts";
 import { zombieProfession, zombieVariation } from "./zombie-variation.ts";
-import { chunkSeed, distanceSquared, randomGenerator, type Point } from "./world.ts";
+import { chunkAt, chunkSeed, distanceSquared, randomGenerator, type Point } from "./world.ts";
 
 export const pursuitRadius = 42;
 const playerSpeed = 3.65;
+import { retreatFraction, shoveDuration, shoveRelease } from "./shove.ts";
+const shoveCooldown = 1.65;
 const runningSpread = 6; // degrees
 export type AmmoPickup = Point & { weapon: WeaponId };
 type MagazineStock = { loaded: number; reserveRounds: number };
@@ -17,7 +20,7 @@ const approachLanes = [0, -1, 1, -.55, .55];
 export type HitZone = { part: "body" | "head" } | { part: "shoulder" | "leg"; side: -1 | 1 };
 export const headFollowDelay = 4 / 60;
 export const stumbleDuration = .42;
-export type Zombie = Point & { ride?: ZombieRide; attack?: ZombieAttack; droppedStick?: boolean; restingGroup?: string; soundTarget?: Point; runVelocity?: Point; previous?: Point & { facing: number }; kind: ZombieKind; id: number; health: number; maxHealth: number; speed: number; facing: number; flash: number; hitAngle?: number; hitElevation?: number; hitOffset?: number; hitZone?: HitZone; stumble?: { side: -1 | 1; remaining: number } };
+export type Zombie = Point & { musician?: BandMember["role"]; push?: Point & { remaining: number }; ride?: ZombieRide; attack?: ZombieAttack; droppedStick?: boolean; restingGroup?: string; soundTarget?: Point; runVelocity?: Point; previous?: Point & { facing: number }; kind: ZombieKind; id: number; health: number; maxHealth: number; speed: number; facing: number; flash: number; hitAngle?: number; hitElevation?: number; hitOffset?: number; hitZone?: HitZone; stumble?: { side: -1 | 1; remaining: number } };
 function inStrikeArc(zombie: Zombie, target: Point, range: number) {
   const dx = target.x - zombie.x, dz = target.z - zombie.z;
   const distance = Math.hypot(dx, dz);
@@ -78,6 +81,9 @@ export class Defense {
   facing = .85;
   hurt = 0;
   recoil = 0;
+  shoveAt = -shoveCooldown;
+  shoveHeading = 0;
+  shoveTargetId?: number;
   steadiness = 1;
   private burstSpread = 0;
   private recoveryAt = 0;
@@ -92,6 +98,7 @@ export class Defense {
   clearFireRequest() { this.queuedShotgunShot = false; }
   private shotgunFiredAt = -Infinity;
   get pump() { return this.weapon === "shotgun" ? pumpTravel(this.elapsed-this.shotgunFiredAt) : 0; }
+  band?: BandAlarm;
   private serial = 0;
   private canEnter: (p: Point) => boolean;
   private walkable: Walkable;
@@ -367,14 +374,38 @@ export class Defense {
     this.moveWithTraction(z, velocity, steerX * speed, steerZ * speed, acceleration, dt, onIce);
   }
 
+  private visitedRinks = new Set<string>();
+  private skatingHomes = new WeakMap<Zombie, Point>();
+
+  private populateRink(player: Point) {
+    const site = parkSite(chunkAt(player));
+    if (site?.kind !== "roundRink") return;
+    const key = site.x + "," + site.z;
+    if (this.visitedRinks.has(key)) return;
+    const away = Math.atan2(site.x-player.x,site.z-player.z);
+    for (const offset of [0, Math.PI/2, -Math.PI/2, Math.PI]) {
+      const angle = away+offset;
+      const p = {x:site.x+(roundRinkRadius-.45)*Math.sin(angle), z:site.z+(roundRinkRadius-.45)*Math.cos(angle)};
+      if (!this.walkable(p) || distanceSquared(p,player)<4) continue;
+      const z = this.makeZombie(p,"runner",angle+Math.PI,1,this.wave);
+      z.ride = "skater";
+      z.speed = 4.3;
+      this.skatingHomes.set(z,site);
+      this.zombies.push(z);
+      this.visitedRinks.add(key);
+      break;
+    }
+  }
+
   private passes = new WeakMap<Zombie, number>();
 
   private rideTowards(z: Zombie, aimX: number, aimZ: number, distance: number, dt: number) {
-    const cycling = z.ride === "cyclist";
+    const skating = z.ride === "skater";
+    const passing = skating || z.ride === "cyclist";
     const turn = Math.atan2(aimX, aimZ) - z.facing;
     let delta = Math.atan2(Math.sin(turn), Math.cos(turn));
     let pass = this.passes.get(z) ?? 0;
-    if (cycling && pass === 0 && distance < 3.1 && Math.abs(delta) < .33) pass = distance + 2.8;
+    if (passing && pass === 0 && distance < 3.1 && Math.abs(delta) < .33) pass = distance + (skating ? 1.75 : 2.8);
     if (pass > 0) delta = 0;
 
     // Look ahead with the front of the equipment before committing to a turn.
@@ -389,15 +420,17 @@ export class Defense {
         .find(angle => clear(z.facing + angle)) ?? side * Math.PI;
       avoiding = true;
     }
-    const turnRate = avoiding ? 3.4 : cycling ? 1.65 : 2.35;
+    const turnRate = avoiding ? 3.4 : passing ? 1.65 : 2.35;
     z.facing += Math.max(-turnRate*dt, Math.min(turnRate*dt, delta));
     const cornerSpeed = Math.max(.32, 1 - Math.abs(delta) * .28);
     const balance = 1 - .6 * (z.stumble?.remaining ?? 0) / stumbleDuration;
-    const speed = z.speed * cornerSpeed * balance * (cycling ? 1 : Math.min(1, Math.max(0, distance - .55) * 1.8));
+    const onSkates = skating && isRinkIce(z);
+    const topSpeed = skating && !onSkates ? 1.45 : z.speed;
+    const speed = topSpeed * cornerSpeed * balance * (passing ? 1 : Math.min(1, Math.max(0, distance - .55) * 1.8));
     const velocity = z.runVelocity ??= {x:0, z:0};
     const beforeX = z.x, beforeZ = z.z;
-    this.moveWithTraction(z, velocity, speed*Math.sin(z.facing), speed*Math.cos(z.facing), cycling ? 5.8 : 4.8, dt, false);
-    if (cycling) this.passes.set(z, Math.max(0, pass - Math.hypot(z.x-beforeX, z.z-beforeZ)));
+    this.moveWithTraction(z, velocity, speed*Math.sin(z.facing), speed*Math.cos(z.facing), skating ? 3.9 : passing ? 5.8 : 4.8, dt, onSkates);
+    if (passing) this.passes.set(z, Math.max(0, pass - Math.hypot(z.x-beforeX, z.z-beforeZ)));
   }
 
   traceShot(angle = this.facing) {
@@ -488,6 +521,44 @@ export class Defense {
     return nearest;
   }
 
+  private tryShove(fire: boolean) {
+    if (this.elapsed - this.shoveAt < shoveCooldown || (fire && this.meleeWeapon)) return;
+    let nearest: Zombie | undefined;
+    let nearestDistance = Infinity;
+    for (const z of this.zombies) {
+      if (z.health <= 0 || z.push) continue;
+      const dx = z.x - this.player.x, dz = z.z - this.player.z;
+      const distance = Math.hypot(dx, dz);
+      const contactRange = z.kind === "brute" ? .88 : .86;
+      if (distance >= nearestDistance || distance > contactRange + (fire ? .10 : 0)) continue;
+      if (distance > contactRange && dx*Math.sin(this.facing) + dz*Math.cos(this.facing) < .5*distance) continue;
+      // A mitten must be able to reach the zombie on this side of the scenery.
+      const steps = Math.ceil(distance / .12);
+      let clear = true;
+      for (let i = 1; i < steps && clear; i++) {
+        clear = this.walkable({x:this.player.x + dx*i/steps, z:this.player.z + dz*i/steps});
+      }
+      if (!clear) continue;
+      nearest = z;
+      nearestDistance = distance;
+    }
+    if (!nearest) return;
+    this.shoveAt = this.elapsed;
+    this.shoveHeading = nearestDistance > .001
+      ? Math.atan2(nearest.x - this.player.x, nearest.z - this.player.z) : this.facing;
+    const travel = nearest.kind === "brute" ? .25 : .42;
+    this.shoveTargetId = nearest.id;
+    // Plan the footholds against the same scenery as the actual retreat.
+    const end = {x:nearest.x, z:nearest.z};
+    const steps = Math.ceil(travel/.09);
+    for (let i=0; i<steps; i++) this.move(end, Math.sin(this.shoveHeading)*travel/steps, Math.cos(this.shoveHeading)*travel/steps);
+    nearest.push = {x:end.x-nearest.x, z:end.z-nearest.z, remaining:shoveDuration};
+    delete nearest.attack;
+    delete nearest.runVelocity;
+    this.forest.hit(nearest);
+    this.clearFireRequest();
+  }
+
   private swingMelee(weapon: MeleeWeapon) {
     this.shotIn = weapon === "axe" ? .8 : .58;
     const target = this.meleeTarget();
@@ -518,7 +589,7 @@ export class Defense {
       if (victim.health === 0) {
         this.zombies.splice(this.zombies.indexOf(victim), 1);
         this.kills++;
-        const profession = !victim.ride && zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed));
+        const profession = !victim.musician && !victim.ride && zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed));
         let drops: Set<Point> | undefined;
         if (profession === "hockeyPlayer") drops = this.droppedSticks;
         if (profession === "firefighter") drops = this.droppedAxes;
@@ -545,7 +616,6 @@ export class Defense {
     this.hurt = Math.max(0, this.hurt - dt);
     this.recoil = Math.max(0, this.recoil - dt * 13);
     this.shotIn = Math.max(0, this.shotIn - dt);
-    this.advanceReload(dt, fire);
     this.moveWithTraction(this.player, this.velocity, move.x * playerSpeed, move.z * playerSpeed,
       move.x || move.z ? 20 : 29, dt, isRinkIce(this.player));
     const movingFraction = Math.min(1, Math.hypot(this.velocity.x, this.velocity.z) / playerSpeed);
@@ -553,13 +623,15 @@ export class Defense {
     this.steadiness += Math.max(-7 * dt, Math.min(2.4 * dt, targetSteadiness - this.steadiness));
     this.team = team;
     if (room) this.copyRoom(room);
+    if (aim !== undefined) this.facing = aim;
+    else if (Math.hypot(this.velocity.x, this.velocity.z) > .12) this.facing = Math.atan2(this.velocity.x, this.velocity.z);
+    this.tryShove(fire);
+    const shoving = this.elapsed - this.shoveAt < shoveRelease;
+    this.advanceReload(dt, fire && !shoving);
     this.updateSupply();
     this.updateWeaponDrop();
     if (!room) this.advanceHorde(dt,move,[this]);
-    if (this.phase !== "playing") return;
-    if (aim !== undefined) this.facing = aim;
-    else if (Math.hypot(this.velocity.x, this.velocity.z) > .12) this.facing = Math.atan2(this.velocity.x, this.velocity.z);
-    if ((!fire && !this.queuedShotgunShot) || this.shotIn) return;
+    if (this.phase !== "playing" || shoving || (!fire && !this.queuedShotgunShot) || this.shotIn) return;
     this.clearFireRequest();
     if (this.meleeWeapon) return this.swingMelee(this.meleeWeapon);
     if (this.reloadTime) return;
@@ -568,9 +640,25 @@ export class Defense {
 
   advanceHorde(dt: number, move: Point, team: Defense[]) {
     const anchor = team[0];
+    if (!this.band) {
+      const listener = team.find(hero => hero.health > 0 && nearBand(hero.player));
+      if (listener) this.band = {age:0, direction:listener.player.x <= bandstand.x ? 1 : -1};
+    }
+    if (this.band && this.band.age < landsAt(bandMembers[2])) {
+      const before = this.band.age;
+      this.band.age += dt;
+      for (const member of bandMembers) {
+        if (before >= landsAt(member) || this.band.age < landsAt(member)) continue;
+        const point = landing(member,this.band.direction);
+        const runner = this.makeZombie(point,"runner",-this.band.direction*Math.PI/2,1.08,this.wave);
+        runner.musician = member.role;
+        this.zombies.push(runner);
+      }
+    }
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       if (this.zombies[i].restingGroup === undefined && team.every(p => distanceSquared(p.player, this.zombies[i]) > pursuitRadius ** 2)) this.zombies.splice(i, 1);
     }
+    for (const hero of team) this.populateRink(hero.player);
     this.forest.update(anchor.player, this.zombies, this.canEnter, this.walkable,
       ({point,kind,facing}) => this.makeZombie(point, kind, facing, 1, 1));
     const chasing = this.zombies.reduce((n, z) => n + Number(z.restingGroup === undefined || z.soundTarget !== undefined), 0);
@@ -599,6 +687,16 @@ export class Defense {
       if (z.stumble) {
         z.stumble.remaining -= dt;
         if (z.stumble.remaining <= 0) z.stumble = undefined;
+      }
+      if (z.push) {
+        const push = z.push;
+        const before = retreatFraction(shoveDuration - push.remaining);
+        push.remaining = Math.max(0, push.remaining - dt);
+        const fraction = retreatFraction(shoveDuration - push.remaining) - before;
+        const steps = Math.ceil(Math.hypot(push.x, push.z)*fraction/.10);
+        for (let i = 0; i < steps; i++) this.move(z, push.x*fraction/steps, push.z*fraction/steps);
+        if (!push.remaining) delete z.push;
+        continue;
       }
       const sound = z.soundTarget;
       const onIce = isRinkIce(z);
@@ -634,8 +732,18 @@ export class Defense {
       const across = lane * far * 4.3;
       const aimX = dx + this.travel.x * lead + forwardZ * across;
       const aimZ = dz + this.travel.z * lead - forwardX * across;
+      const rink = this.skatingHomes.get(z);
+      if (rink && distanceSquared(nearest.player,rink) > (roundRinkRadius+1.4)**2) {
+        // Aim ahead on a small lap until someone approaches the ice.
+        const angle = Math.atan2(z.x-rink.x,z.z-rink.z)+1.2;
+        const tx = rink.x+1.8*Math.sin(angle)-z.x, tz = rink.z+1.8*Math.cos(angle)-z.z;
+        this.passes.delete(z);
+        this.rideTowards(z,tx,tz,Infinity,dt);
+        delete z.attack;
+        continue;
+      }
       if (z.ride) {
-        this.rideTowards(z, aimX, aimZ, distance, dt);
+        this.rideTowards(z, rink ? dx : aimX, rink ? dz : aimZ, distance, dt);
       } else {
         const turn = Math.atan2(aimX, aimZ) - z.facing;
         const shortestTurn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -681,7 +789,7 @@ export class Defense {
         const d = Math.hypot(nearest.player.x-z.x, nearest.player.z-z.z);
         if (!nearest.health || d > attacks.hockey.startRange) continue;
         const hockey = z.kind === "brute" && zombieProfession(z.kind, zombieVariation(z.id, this.crowdSeed)) === "hockeyPlayer";
-        const style = z.ride === "cyclist" ? "cyclePass" : hockey ? "hockey" : z.kind;
+        const style = (z.ride === "cyclist" || z.ride === "skater") ? "cyclePass" : hockey ? "hockey" : z.kind;
         if (inStrikeArc(z, nearest.player, attacks[style].startRange)) z.attack = { style, age: 0 };
         continue;
       }
@@ -723,7 +831,7 @@ export class Defense {
   playerState() {
     return { player: this.player, facing: this.facing, health: this.health, hurt: this.hurt,
       weapon: this.weapon, loaded: this.ammo, reserve: this.reserveRounds, reloadTime: this.reloadTime,
-      recoil: this.recoil, steadiness: this.steadiness, hasAxe: this.hasAxe, hasStick: this.hasStick,
+      shoveTargetId: this.shoveTargetId, shoveAt: this.shoveAt, shoveHeading: this.shoveHeading, recoil: this.recoil, steadiness: this.steadiness, hasAxe: this.hasAxe, hasStick: this.hasStick,
       axeSelected: this.axeSelected, swing: this.shotIn, elapsed: this.elapsed };
   }
 

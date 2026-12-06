@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avenueBend, blocksPassage, crossOffset, fixtureSearchRadius, heightAt, parkFixtures, parkSite, parkTree, plazaCenter, rinkHalfLength, rinkHalfWidth } from "../src/park-layout.ts";
+import { avenueBend, blocksPassage, crossOffset, fixtureSearchRadius, heightAt, parkFixtures, parkSite, parkTree, plazaCenter, rinkHalfLength, rinkHalfWidth, isRinkIce, roundRinkRadius } from "../src/park-layout.ts";
 import { chunkSize, SpatialIndex, WinterWorld } from "../src/world.ts";
 
 test("park amenities leave alleys and Christmas squares open", () => {
@@ -28,7 +28,16 @@ test("park amenities leave alleys and Christmas squares open", () => {
     }
     for (const tree of world.get(cell).trees) assert.ok(!fixtures.some(f => blocksPassage(tree, f)));
   }
-  assert.deepEqual(kinds, new Set(["kiosk","rink","parking"]));
+  assert.deepEqual(kinds, new Set(["kiosk","rink","roundRink","parking"]));
+});
+
+test("open skating ice has a circular edge and no boards", () => {
+  const cell = {x:-3,z:0};
+  const site = parkSite(cell);
+  assert.equal(site.kind,"roundRink");
+  assert.ok(isRinkIce({x:site.x+roundRinkRadius-.01,z:site.z}));
+  assert.ok(!isRinkIce({x:site.x+roundRinkRadius*.8,z:site.z+roundRinkRadius*.8}));
+  assert.ok(parkFixtures(cell).every(f=>f.kind!=="board"));
 });
 
 test("rink has level ice, solid boards, and four open entrances", () => {

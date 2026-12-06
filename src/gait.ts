@@ -1,3 +1,4 @@
+import { ramp, retreatFraction, retreatSteps } from "./shove.ts";
 import type { Point } from "./world.ts";
 
 type Foot = Point & { lift: number; swing: number; planted: boolean; stanceProgress: number; pitch: number; heading: number };
@@ -181,6 +182,8 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
     }
   }
 
+  let retreat: { first: number; starts: Foot[]; origin: Point } | undefined;
+
   return {
     get movement() { return movement; },
     get phase() { return phase; },
@@ -192,7 +195,52 @@ export function createGait(onFootfall?: (contact: Footfall) => void, profile: Ga
     },
     get runBlend() { return runBlend; },
 
+    retreat(point: Point, angle: number, age: number, push: Point, preferredSide: number) {
+      if (!retreat) {
+        if (!previous) finishStride(point, angle, 0, true);
+        const airborne = feet.findIndex(f => !f.planted);
+        const fraction = retreatFraction(age);
+        retreat = { first:airborne >= 0 ? airborne : Number(preferredSide > 0),
+          starts:feet.map(f => ({...f})), origin:{x:point.x-push.x*fraction,z:point.z-push.z*fraction} };
+        recovery = cut = undefined;
+        runBlend = movement = support = 0;
+      }
+      previous ??= {...point};
+      previous.x = point.x;
+      previous.z = point.z;
+      const { firstLift, firstPlant, secondLift, secondPlant } = retreatSteps;
+      const firstSide = retreat.first === 0 ? -1 : 1;
+      const loadStandingBoot = ramp(age,.20,firstLift);
+      const changeSupport = ramp(age,firstPlant,secondLift);
+      support = firstSide * (-loadStandingBoot + 2*changeSupport - ramp(age,.70,secondPlant));
+      for (let i=0; i<2; i++) {
+        const first = i === retreat.first;
+        const start = retreat.starts[i], foot = feet[i];
+        const from = first ? firstLift : secondLift, to = first ? firstPlant : secondPlant;
+        const t = Math.min(1, Math.max(0,(age-from)/(to-from)));
+        // Peel the boot off the snow before moving it across; lower it over a fixed footprint.
+        const blend = ramp(t,.14,.84);
+        const stride = first ? .82 : 1;
+        const lane = footLanes[i]*1.18;
+        const goalX = retreat.origin.x + Math.cos(angle)*lane + push.x*stride;
+        const goalZ = retreat.origin.z - Math.sin(angle)*lane + push.z*stride;
+        foot.x = start.x + (goalX-start.x)*blend;
+        foot.z = start.z + (goalZ-start.z)*blend;
+        const lift = Math.sin(Math.PI*t);
+        foot.lift = start.lift*(1-ramp(age,0,.15)) + legLength*(first ? .18 : .14)*lift*lift;
+        foot.pitch = start.pitch*(1-ramp(age,0,.15)) - .14*Math.sin(2*Math.PI*t);
+        foot.heading = start.heading + Math.atan2(Math.sin(angle-start.heading),Math.cos(angle-start.heading))*blend;
+        foot.swing = t<1 ? t : 0;
+        foot.planted = (t === 0 || t === 1) && foot.lift < .0001;
+        foot.stanceProgress = .5;
+        if (foot.planted) { foot.anchor.x=foot.x; foot.anchor.z=foot.z; }
+      }
+      phase = retreat.first === 0 ? .50 : 0;
+      return feet;
+    },
+
     update(point: Point, angle: number, delta: number, runRequested: boolean, resting: boolean, grade = 0, aim = angle, intent?: Point): readonly Foot[] {
+      retreat = undefined;
       const dx = previous ? point.x - previous.x : 0;
       const dz = previous ? point.z - previous.z : 0;
       const distance = Math.hypot(dx, dz);

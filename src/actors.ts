@@ -1,10 +1,11 @@
 import { legExtension, legSolver, supportReach } from "./leg-solver";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { MeleeWeapon } from "./defense";
 import { shellSeatProgress, type WeaponId } from "./weapons";
-import { mountPistol, pistolPose } from "./pistol-pose";
+import { handRecoverAt, ramp, shoveContactAt } from "./shove";
+import { mountPistol, pistolPose, poseArm } from "./pistol-pose";
 import { createWeaponModel } from "./rifle";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
@@ -49,6 +50,10 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
   rim.material = material(scene,"#d4ad62","brass rim");
   shell.isPickable = rim.isPickable = false;
   shell.setEnabled(false);
+  const reachLeft = poseArm(leftArm);
+  const shoveInverse = Matrix.Identity(), palm = Vector3.Zero();
+  const armJoints = [leftArm.shoulder.node, leftArm.elbow.node, leftArm.wrist.node];
+  const carryRotations = armJoints.map(() => Quaternion.Identity());
   const pouchShoulder = Quaternion.RotationYawPitchRoll(.114,.169,.05);
   const pouchElbow = Quaternion.RotationYawPitchRoll(0,-1.01,0);
   const loadShoulder = Quaternion.RotationYawPitchRoll(.607,-.836,.221);
@@ -105,7 +110,8 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       flash.position.z += .085;
     },
     muzzle() { return Vector3.TransformCoordinates(models[selected].tip, models[selected].root.computeWorldMatrix(true)); },
-    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, melee?: MeleeWeapon, swing = 0, pump = 0, moveIntent?: Point) {
+    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, melee?: MeleeWeapon, swing = 0, pump = 0, moveIntent?: Point, shoveAge = 1, shoveHeading = aim, contact?: Vector3) {
+      const shove = contact ? ramp(shoveAge,0,shoveContactAt)*(1-ramp(shoveAge,.24,handRecoverAt)) : 0;
       const holdingPistol = selected === "pistol" && !melee;
       models.pistol.root.setEnabled(holdingPistol);
       rifle.setEnabled(!melee);
@@ -150,12 +156,15 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const transfer = -Math.sin(cycle) * motion;
       const rise = Math.cos(cycle * 2 - 0.38) * motion;
       root.position.set(point.x, ground, point.z);
-      root.rotation.set(0, angle, 0);
+      const shoveTurn = Math.atan2(Math.sin(shoveHeading-aim),Math.cos(shoveHeading-aim));
+      root.rotation.set(0, angle + shove*shoveTurn, 0);
       const pelvis = model.pelvis.node;
       const across = heightAt(point.x + cos * .18, point.z - sin * .18) - heightAt(point.x - cos * .18, point.z + sin * .18);
       const bank = Math.max(-.19, Math.min(.19, .58 * Math.atan2(across, .36))) * motion * (1 - run);
       rotate(pelvis, fore * (.075 + run * .025), .009 * run, bank + transfer * .024);
       pelvis.position.x = transfer * (.026 - .013 * run) + .065 * gait.cutLoad;
+      // Transfer a little weight over the planted boots without driving the walking cycle.
+      pelvis.position.z = .145*shove;
       const standingHeight = hipHeight - .004;
 
       let plantedLimit = Infinity;
@@ -181,6 +190,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         target.sink += (sink - target.sink) * (1 - Math.exp(-delta * compressionRate));
         model.limbs[i].hip.node.position.applyRotationQuaternionToRef(pelvis.rotationQuaternion!, target.hip);
         target.hip.x += pelvis.position.x;
+        target.hip.z += pelvis.position.z;
         const forward = (foot.x - point.x) * fx + (foot.z - point.z) * fz;
         let horizontal2 = 0;
 
@@ -227,8 +237,8 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const breath = Math.sin(breathing);
       const automatic = selected === "ak" || selected === "mp5";
       const brace = automatic && !melee ? run * motion * (1 - steadiness) : 0;
-      const lean = .059 + .02 * motion + (.069 * run - .045 * brace) * forwardTravel;
-      rotate(model.chest.node, torsoTwist - fore * (.058 + run * .026), lean + breath * .009 + rise * .022 * brace, -bank * .85 - transfer * (.044 - .020 * brace));
+      const lean = .059 + .22*shove + .02 * motion + (.069 * run - .045 * brace) * forwardTravel;
+      rotate(model.chest.node, torsoTwist + .30*shove - fore * (.058 + run * .026), lean + breath * .009 + rise * .022 * brace, -bank * .85 - transfer * (.044 - .020 * brace));
       packSwing += (fore - packSwing) * (1 - Math.exp(-delta * 9));
       rotate(model.pack.node, packSwing * .032, rise * .025, (fore - packSwing) * .045);
       model.pack.node.position.y = model.pack.bind.y - model.chest.bind.y + rise * .007 * run;
@@ -289,10 +299,21 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         }
         rotate(leg.wrist.node, 0, .08, 0);
       }
-      if (holdingPistol) posePistol(steadiness, fore, recoil, tilt, travel);
+      leftArm.shoulder.node.position.z = leftArm.shoulder.bind.z - model.chest.bind.z + (.035 + .035*ramp(shoveAge,shoveContactAt,.23))*shove;
+      if (holdingPistol) posePistol(steadiness*(1-shove), fore, recoil, tilt, travel);
+      if (shove && contact) {
+        model.chest.node.computeWorldMatrix(true).invertToRef(shoveInverse);
+        Vector3.TransformCoordinatesToRef(contact,shoveInverse,palm);
+        for (const [i,joint] of armJoints.entries()) carryRotations[i].copyFrom(joint.rotationQuaternion!);
+        reachLeft(palm,-.95,-.06);
+        for (const [i,joint] of armJoints.entries()) {
+          const rotation = joint.rotationQuaternion!;
+          Quaternion.SlerpToRef(carryRotations[i],rotation,shove,rotation);
+        }
+      }
       rifle.position.set(.128 + .027 * lowered - .025 * aimed, .232 - .087 * lowered + .135 * aimed,
         .31 + .01 * lowered - .032 * aimed - recoil * .055);
-      rifle.rotation.x = .26 * lowered - .04 * aimed - .09 * recoil - .18 * tilt;
+      rifle.rotation.x = .88*shove + .26 * lowered - .04 * aimed - .09 * recoil - .18 * tilt;
       rifle.rotation.z = .28 * tilt;
       models.shotgun.pumpMount!.position.z = -.105 * pump;
       const { magazineMount } = models[selected];

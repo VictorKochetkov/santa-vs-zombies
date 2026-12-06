@@ -6,4 +6,4 @@ export const zombieTraits = {
   brute:  { speed: 1.37, minSpeed: 1.23, maxSpeed: 1.61, health: 7, hitRadius: .54 },
 } as const;
 
-export type ZombieRide = "skier" | "cyclist";
+export type ZombieRide = "skier" | "cyclist" | "skater";

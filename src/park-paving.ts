@@ -2,7 +2,7 @@ import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import { visibleCars, type RunningCar } from "./park-effects";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { baySpacing, parkingRow, lotHalfLength, lotHalfWidth, avenueWidth, crossOffset, sidePathWidth, plazaOffset, plazaRadius, plazaSpacing, rinkHalfWidth, rinkHalfLength, lampOffset, lampRow } from "./park-layout";
+import { carYaw, baySpacing, parkingRow, lotHalfLength, lotHalfWidth, avenueWidth, crossOffset, sidePathWidth, plazaOffset, plazaRadius, plazaSpacing, rinkHalfWidth, rinkHalfLength, roundRinkRadius, lampOffset, lampRow } from "./park-layout";
 import { chunkSize } from "./world";
 
 export class ParkPaving extends MaterialPluginBase {
@@ -19,7 +19,7 @@ export class ParkPaving extends MaterialPluginBase {
   override bindForSubMesh(buffer: UniformBuffer) {
     for(let i=0;i<visibleCars;i++) {
       const c=this.cars[i];
-      buffer.updateFloat4("parkHeadlamps"+i,c?.x??0,c?.z??0,c?.side??0,c?.litMask??0);
+      buffer.updateFloat4("parkHeadlamps"+i,c?.x??0,c?.z??0,c ? carYaw(c) : 0,c?.litMask??0);
     }
   }
 
@@ -37,10 +37,13 @@ export class ParkPaving extends MaterialPluginBase {
         varying vec3 vParkSite;
         float beamPair(vec2 p,vec4 car) {
           if(car.w<.5) return 0.;
-          float forward=(p.y-car.y)*car.z-2.13;
-          if(abs(p.x-car.x)>4. || forward<0. || forward>7.) return 0.;
+          vec2 delta=p-car.xy;
+          vec2 nose=vec2(sin(car.z),cos(car.z));
+          float lateral=dot(delta,vec2(nose.y,-nose.x));
+          float forward=dot(delta,nose)-2.13;
+          if(abs(lateral)>4. || forward<0. || forward>7.) return 0.;
           float width=.23+.22*forward;
-          vec2 side=((p.x-car.x)*car.z+vec2(.54,-.54))/width;
+          vec2 side=(lateral+vec2(.54,-.54))/width;
           vec2 beams=exp(-side*side*1.6);
           vec2 enabled=vec2(mod(car.w,2.),floor(car.w*.5));
           return dot(beams,enabled)*smoothstep(0.,.65,forward)*(1.-smoothstep(.85,7.,forward));
@@ -115,15 +118,18 @@ export class ParkPaving extends MaterialPluginBase {
           vec3 asphalt=mix(vec3(.34,.38,.41)+.023*grain,vec3(.84,.80,.69),max(bays,dash));
           asphalt=mix(asphalt,vec3(.75,.78,.80),.60*smoothstep(-.7,.1,max(siteD.x-${lotHalfWidth},siteD.y-${lotHalfLength})+.22*grain));
           baseColor.rgb=mix(baseColor.rgb,asphalt,pad);
-        } else if (abs(vParkSite.x - 1.) < .25) {
+        } else if (abs(vParkSite.x - 1.) < .25 || abs(vParkSite.x - 6.) < .25) {
+          bool roundIce = vParkSite.x > 5.5;
           vec2 boundary = siteD - vec2(${rinkHalfWidth}, ${rinkHalfLength});
-          float ice = 1.-smoothstep(-.05,.14,max(boundary.x,boundary.y));
+          float ice = 1.-smoothstep(-.05,.14,roundIce ? length(siteLocal)-${roundRinkRadius} : max(boundary.x,boundary.y));
           float arcs = sin(15.*length(siteLocal-vec2(4.8,2.4)) + .6*sin(siteLocal.y*1.35));
           float scuff = smoothstep(.91,1.,arcs)*smoothstep(-.2,.65,sin(siteLocal.y+2.*siteLocal.x));
           vec3 frozen = mix(vec3(.48,.72,.81),vec3(.75,.90,.93),.55+.12*grain+.20*scuff);
-          float red = min(abs(length(siteLocal)-1.12), siteD.y);
-          frozen = mix(frozen,vec3(.69,.26,.29),.72*(1.-smoothstep(.033,.07,red)));
-          frozen = mix(frozen,vec3(.26,.46,.66),.72*(1.-smoothstep(.04,.085,abs(siteD.y-2.65))));
+          if (!roundIce) {
+            float red = min(abs(length(siteLocal)-1.12), siteD.y);
+            frozen = mix(frozen,vec3(.69,.26,.29),.72*(1.-smoothstep(.033,.07,red)));
+            frozen = mix(frozen,vec3(.26,.46,.66),.72*(1.-smoothstep(.04,.085,abs(siteD.y-2.65))));
+          }
           baseColor.rgb = mix(baseColor.rgb,frozen,ice);
         } else if (abs(vParkSite.x - 2.) < .25) {
           float pad = 1.-smoothstep(-.12,.14,max(siteD.x-1.72,siteD.y-5.22));

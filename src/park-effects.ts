@@ -1,10 +1,11 @@
+import type { BandAlarm } from "./band-encounter";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
-import { carouselAngle, type ParkAction } from "./park-actions";
-import { heightAt, type ParkedCar } from "./park-layout";
+import { carouselAngle } from "./park-actions";
+import { carYaw, heightAt, type ParkedCar } from "./park-layout";
 import type { Point } from "./world";
 
 import { CarDamage, carKey, headlights, lensParts, litHeadlights } from "./car-damage";
@@ -13,19 +14,27 @@ export type RunningCar=ParkedCar & {litMask:number};
 export const visibleCars = 12;
 const spritesPerCar = 7;
 
-import { SnowmanDamage, snowmanKey } from "./snowman-damage";
+import { FixtureDamage, fixtureKey } from "./snowman-damage";
 
-export function createParkEffects(scene: Scene, snowmen: SnowmanDamage) {
-  const figures=new Map<string,()=>void>();
-  snowmen.changed=key=>figures.get(key)?.();
+export function createParkEffects(scene: Scene, snowmen: FixtureDamage, bandAlarm: () => BandAlarm | undefined = () => undefined) {
+  type Direction=Point & {y:number};
+  const figures=new Map<string,(animate:boolean)=>void>();
+  const directions=new Map<string,Direction>();
+  const flights=new Map<string,(seconds:number)=>boolean>();
+  let now=0;
+  snowmen.changed=(key,direction)=>{
+    if(direction)directions.set(key,direction);
+    else directions.delete(key);
+    figures.get(key)?.(!!direction);
+  };
   const damage=new CarDamage();
   const refreshCars=new Map<string,()=>void>(), dirty=new Set<string>();
   damage.changed=key=>dirty.add(key);
-  const rides = new Map<Mesh,Point>();
+  const rides = new Set<Mesh>();
   const runningCars: RunningCar[] = [];
   const count = visibleCars*spritesPerCar;
   const mesh = new Mesh("headlamp glow and exhaust",scene);
-  const positions=new Float32Array(count*12), state=new Float32Array(count*12);
+  const positions=new Float32Array(count*12), state=new Float32Array(count*16);
   const uv:number[]=[], indices:number[]=[];
   for(let i=0;i<count;i++) {
     const j=i*4;
@@ -34,24 +43,24 @@ export function createParkEffects(scene: Scene, snowmen: SnowmanDamage) {
   }
   const data = new VertexData();
   Object.assign(data,{positions,uvs:uv,indices}); data.applyToMesh(mesh,true);
-  mesh.setVerticesData("emitter",state,true,3);
+  mesh.setVerticesData("emitter",state,true,4);
   const shader=new ShaderMaterial("winter exhaust",scene,{
     vertexSource:`
-      attribute vec3 position, emitter; attribute vec2 uv;
+      attribute vec3 position; attribute vec4 emitter; attribute vec2 uv;
       uniform mat4 view, projection; uniform float seconds;
       varying vec2 coord; varying float alpha, lamp;
       void main() {
-        vec3 p=position; coord=uv; lamp=emitter.y;
-        float age=fract(seconds*.67+emitter.z);
+        vec3 p=position; coord=uv; lamp=emitter.z;
+        float age=fract(seconds*.67+emitter.w);
         float radius=.24; alpha=.52;
         if(lamp<.5) {
-          p.z-=emitter.x*(.09+age*1.18); p.y+=age*(.13+.73*age);
-          p.x+=age*(.22+.12*sin(6.28*(age+emitter.z)));
+          p.xz-=emitter.xy*(.09+age*1.18); p.y+=age*(.13+.73*age);
+          p.x+=age*(.22+.12*sin(6.28*(age+emitter.w)));
           radius=.055+.32*age; alpha=.27*sin(age*3.14159);
         }
         vec4 eye=view*vec4(p,1.); eye.xy+=uv*radius;
         gl_Position=projection*eye;
-        if(emitter.x==0.) gl_Position=vec4(2.,2.,2.,1.);
+        if(dot(emitter.xy,emitter.xy)<.5) gl_Position=vec4(2.,2.,2.,1.);
       }`,
     fragmentSource:`
       precision highp float; varying vec2 coord; varying float alpha,lamp;
@@ -66,17 +75,18 @@ export function createParkEffects(scene: Scene, snowmen: SnowmanDamage) {
   function refreshEmitters() {
     state.fill(0);
     runningCars.forEach((car,i)=>{
-      const h=heightAt(car.x,car.z);
+      const h=heightAt(car.x,car.z), yaw=carYaw(car), sin=Math.sin(yaw), cos=Math.cos(yaw);
       car.litMask=litHeadlights(car.running,damage.byCar.get(carKey(car)));
       for(let j=0;j<spritesPerCar;j++) {
         const lamp=j<2;
         if(lamp && !(car.litMask & (1<<j)))continue;
-        const x=car.x+car.side*(lamp ? headlights[j].side*lensParts[0].x : .59);
-        const z=car.z+car.side*(lamp ? 2.155 : -2.17);
-        const offset=(i*spritesPerCar+j)*12;
-        for(let k=0;k<12;k+=3) {
-          positions.set([x,h+(lamp ? .70 : .28),z],offset+k);
-          state.set([car.side,Number(lamp),j/5+Math.sin(car.x*2.7+car.z)],offset+k);
+        const localX=lamp ? headlights[j].side*lensParts[0].x : .59;
+        const localZ=lamp ? 2.155 : -2.17;
+        const x=car.x+cos*localX+sin*localZ, z=car.z-sin*localX+cos*localZ;
+        const vertex=(i*spritesPerCar+j)*4;
+        for(let k=vertex;k<vertex+4;k++) {
+          positions.set([x,h+(lamp ? .70 : .28),z],k*3);
+          state.set([sin,cos,Number(lamp),j/5+Math.sin(car.x*2.7+car.z)],k*4);
         }
       }
     });
@@ -84,37 +94,44 @@ export function createParkEffects(scene: Scene, snowmen: SnowmanDamage) {
     mesh.updateVerticesData("position",positions); mesh.updateVerticesData("emitter",state);
   }
   return {
-    runningCars, damage,
-    trackSnowman(p:Point, intact:Mesh, debris:Mesh) {
-      const key=snowmanKey(p);
-      const refresh=()=>{
-        const broken=snowmen.broken.has(key);
-        intact.setEnabled(!broken); debris.setEnabled(broken);
+    runningCars, damage, bandAlarm,
+    trackBreakable(p:Point, intact:Mesh, create:(direction:Direction)=>{pose:(age:number)=>boolean;dispose:()=>void}) {
+      const key=fixtureKey(p);
+      let debris:ReturnType<typeof create> | undefined;
+      const refresh=(animate:boolean)=>{
+        flights.delete(key);
+        debris?.dispose();
+        debris=undefined;
+        intact.setEnabled(!snowmen.broken.has(key));
+        if(intact.isEnabled())return;
+        debris=create(directions.get(key) ?? {x:0,y:0,z:1});
+        const start=now, pose=debris.pose;
+        pose(animate ? 0 : Infinity);
+        if(animate) flights.set(key,t=>pose(t-start));
       };
-      figures.set(key,refresh); refresh();
-      intact.onDisposeObservable.addOnce(()=>figures.delete(key));
+      figures.set(key,refresh); refresh(false);
+      intact.onDisposeObservable.addOnce(()=>{figures.delete(key); flights.delete(key);});
     },
     trackCar(key:Point,refresh:()=>void,root:TransformNode) {
       const id=carKey(key);
       refreshCars.set(id,refresh);
       root.onDisposeObservable.addOnce(()=>{refreshCars.delete(id);dirty.delete(id);});
     },
-    track(mesh:Mesh,point:Point) {
-      rides.set(mesh,point); mesh.onDisposeObservable.addOnce(()=>rides.delete(mesh));
+    track(mesh:Mesh) {
+      rides.add(mesh); mesh.onDisposeObservable.addOnce(()=>rides.delete(mesh));
     },
     setCars(nearest: ParkedCar[]) {
       runningCars.splice(0,runningCars.length,...nearest.filter(car=>car.running).slice(0,visibleCars).map(car=>({...car,litMask:0})));
       refreshEmitters();
     },
-    update(seconds:number, elapsed:number, actions:ParkAction[]) {
+    update(seconds:number) {
+      now=seconds;
+      for(const [key,pose] of flights)if(!pose(now))flights.delete(key);
       for(const key of dirty)refreshCars.get(key)?.();
       if(dirty.size && runningCars.some(car=>dirty.has(carKey(car))))refreshEmitters();
       dirty.clear();
       shader.setFloat("seconds",seconds);
-      for(const [mesh,p] of rides) {
-        const spin=actions.find(a=>a.kind==="carousel" && a.x===p.x && a.z===p.z);
-        mesh.rotation.y=spin ? carouselAngle(elapsed-spin.started) : 0;
-      }
+      for(const mesh of rides) mesh.rotation.y=carouselAngle(seconds);
     },
   };
 }
