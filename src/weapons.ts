@@ -1,0 +1,20 @@
+export const weapons = {
+  pistol: { name: "ПМ", capacity: 15, interval: .25, range: 13, reload: 1.15, kick: .8, bloom: .85, maxBloom: 2.4 },
+  ak: { name: "АК", capacity: 30, interval: .115, range: 21, reload: 1.35, kick: 1.15, bloom: 1.15, maxBloom: 5.5 },
+  mp5: { name: "MP5", capacity: 30, interval: .08, range: 16, reload: 1.25, kick: .72, bloom: .48, maxBloom: 3 },
+  shotgun: { name: "Дробовик", capacity: 8, interval: .85, range: 11, reload: .68, kick: 1.55, bloom: 1.4, maxBloom: 3 },
+} as const;
+
+export type WeaponId = keyof typeof weapons;
+export const fieldWeapons = ["ak", "mp5", "shotgun"] as const;
+
+export const weaponPriority: readonly WeaponId[] = ["mp5", "ak", "shotgun", "pistol"];
+
+export const shellSeatProgress = .73;
+export const pumpTiming = { pull: .23, back: .35, push: .42, shut: .54 } as const;
+
+export function pumpTravel(seconds: number) {
+  const { pull, back, push, shut } = pumpTiming;
+  const fraction = Math.max(0, Math.min(1, (seconds-pull)/(back-pull), (shut-seconds)/(shut-push)));
+  return fraction*fraction*(3-2*fraction);
+}

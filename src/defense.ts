@@ -1,0 +1,671 @@
+import type { CarHit } from "./car-damage.ts";
+import { isRinkIce } from "./park-layout.ts";
+import { fieldWeapons, pumpTiming, pumpTravel, shellSeatProgress, weaponPriority, weapons, type WeaponId } from "./weapons.ts";
+import { ForestGroups } from "./forest-groups.ts";
+import { zombieTraits, type ZombieKind } from "./zombie-types.ts";
+import { Waves } from "./waves.ts";
+import { zombieProfession, zombieVariation } from "./zombie-variation.ts";
+import { chunkSeed, distanceSquared, randomGenerator, type Point } from "./world.ts";
+
+export const pursuitRadius = 42;
+const playerSpeed = 3.65;
+const runningSpread = 6; // degrees
+export type AmmoPickup = Point & { weapon: WeaponId };
+type MagazineStock = { loaded: number; reserveRounds: number };
+const approachLanes = [0, -1, 1, -.55, .55];
+export type HitZone = { part: "body" | "head" } | { part: "shoulder" | "leg"; side: -1 | 1 };
+export const headFollowDelay = 4 / 60;
+export const stumbleDuration = .42;
+export type Zombie = Point & { droppedStick?: boolean; restingGroup?: string; soundTarget?: Point; runVelocity?: Point; previous?: Point & { facing: number }; kind: ZombieKind; id: number; health: number; maxHealth: number; speed: number; facing: number; flash: number; hitAngle?: number; hitElevation?: number; hitOffset?: number; hitZone?: HitZone; stumble?: { side: -1 | 1; remaining: number } };
+type Contact = { zombie: Zombie; zone: HitZone };
+type ShotPath = { carHit?:CarHit; muzzle?: Point & { y: number }; to: Point & { y?: number }; contact?: Contact };
+export type MeleeWeapon = "stick" | "axe";
+type Impact = ShotPath & { from: Point; hit: boolean; killed?: Zombie };
+export type Shot = Impact & { weapon: WeaponId | MeleeWeapon; depletedWeapon?: WeaponId; pellets?: Impact[] };
+export type TraceShot = (origin: Point, facing: number, range: number, yawOffset?: number, pitchOffset?: number) => ShotPath;
+export type DefenseInput = { move: Point; aim?: number; fire: boolean; trace?: TraceShot };
+type Phase = "ready" | "playing" | "lost";
+type Walkable = (point: Point) => boolean;
+
+export class Defense {
+  player = { x: 0, z: 0 };
+  zombies: Zombie[] = [];
+  private velocity = { x: 0, z: 0 };
+  phase: Phase = "ready";
+  get wave() { return this.waves.number; }
+  kills = 0;
+  health = 100;
+  weapon: WeaponId = "pistol";
+  private stocks = new Map<WeaponId, MagazineStock>([["pistol", { loaded: weapons.pistol.capacity, reserveRounds: 3 * weapons.pistol.capacity }]]);
+  get hasMultipleWeapons() { return this.hasAxe || this.stocks.size > 1; }
+  get ammo() { return this.stocks.get(this.weapon)!.loaded; }
+  set ammo(value: number) { this.stocks.get(this.weapon)!.loaded = value; }
+  get reserveRounds() { return this.stocks.get(this.weapon)!.reserveRounds; }
+  get spareMagazines() { return Math.floor(this.reserveRounds / weapons[this.weapon].capacity); }
+  set spareMagazines(value: number) { this.stocks.get(this.weapon)!.reserveRounds = value * weapons[this.weapon].capacity; }
+  shellsInserted = 0;
+  weaponDrop?: Point & { weapon: WeaponId };
+  private nextWeaponTime = 0;
+  private dropAngle = 0;
+  ammoCrate?: AmmoPickup;
+  private supplyIndex = 0;
+  private bankedAmmo = new Map<WeaponId, number>();
+  crowdSeed: number;
+  hasStick = false;
+  droppedSticks = new Set<Point>();
+  hasAxe = false;
+  private axeSelected = false;
+  droppedAxes = new Set<Point>();
+  get meleeWeapon(): MeleeWeapon | undefined {
+    if (this.axeSelected) return "axe";
+    if (this.ammo || this.reserveRounds || this.reloadTime) return;
+    if (this.hasAxe) return "axe";
+    if (this.hasStick) return "stick";
+  }
+  get swingStrength() { return this.meleeWeapon ? Math.min(1, this.shotIn / (this.meleeWeapon === "axe" ? .8 : .58)) : 0; }
+  droppedMedkits = new Set<Point>();
+  droppedMagazines = new Set<AmmoPickup>();
+  private nextSupply = 0;
+  private supplyAngle = .7;
+  reloadTime = 0;
+  facing = .85;
+  hurt = 0;
+  recoil = 0;
+  steadiness = 1;
+  private burstSpread = 0;
+  private recoveryAt = 0;
+  get spreadDegrees() { return runningSpread * (1 - this.steadiness) + this.burstSpread; }
+  private random: () => number;
+  elapsed = 0;
+  private waves: Waves;
+  private forest: ForestGroups;
+  private travel = { x: 0, z: 0 };
+  private shotIn = 0;
+  private queuedShotgunShot = false;
+  clearFireRequest() { this.queuedShotgunShot = false; }
+  private shotgunFiredAt = -Infinity;
+  get pump() { return this.weapon === "shotgun" ? pumpTravel(this.elapsed-this.shotgunFiredAt) : 0; }
+  private serial = 0;
+  private canEnter: (p: Point) => boolean;
+  private walkable: Walkable;
+
+  constructor(walkable: Walkable = () => true, random = Math.random, outsideView: (point: Point) => boolean = () => true) {
+    this.walkable = walkable;
+    this.random = random;
+    this.waves = new Waves(random);
+    this.crowdSeed = Math.floor(random() * 2 ** 32);
+    this.forest = new ForestGroups(this.crowdSeed);
+    this.canEnter = p => this.walkable(p) && outsideView(p);
+  }
+
+  start() {
+    if (this.phase !== "ready") return;
+    this.phase = "playing";
+    this.updateSupply();
+    this.updateWeaponDrop();
+    this.waves.begin({ x: 0, z: 0 });
+  }
+
+  get reloadProgress() {
+    return this.reloadTime > 0 ? 1 - this.reloadTime / weapons[this.weapon].reload : undefined;
+  }
+
+  reload() {
+    if (this.phase !== "playing" || this.meleeWeapon || this.reloadTime || !this.reserveRounds
+      || this.ammo >= weapons[this.weapon].capacity) return;
+    this.clearFireRequest();
+    if (this.weapon !== "shotgun") this.spareMagazines--;
+    this.reloadTime = weapons[this.weapon].reload;
+  }
+
+  private cancelReload() {
+    if (!this.reloadTime) return;
+    if (this.weapon !== "shotgun") this.spareMagazines++;
+    this.reloadTime = 0;
+  }
+
+  private advanceReload(dt: number, fire: boolean) {
+    if (!this.reloadTime) return;
+    if (this.weapon !== "shotgun") {
+      this.reloadTime = Math.max(0, this.reloadTime - dt);
+      if (!this.reloadTime) this.ammo = weapons[this.weapon].capacity;
+      return;
+    }
+    const { capacity, reload } = weapons.shotgun;
+    const seated = reload * (1-shellSeatProgress);
+    // Finish pumping the previous shot before the support hand reaches for a shell.
+    let remaining = Math.min(dt, this.elapsed - this.shotgunFiredAt - pumpTiming.shut);
+    if (fire && this.ammo) {
+      this.queuedShotgunShot = true;
+      this.cancelReload();
+      return;
+    }
+    while (this.reloadTime > 0 && remaining > 0) {
+      const before = this.reloadTime;
+      const used = Math.min(before, remaining);
+      this.reloadTime -= used;
+      remaining -= used;
+      if (before > seated && this.reloadTime <= seated) {
+        this.stocks.get("shotgun")!.reserveRounds--;
+        this.ammo++;
+        this.shellsInserted++;
+        if (fire) {
+          this.queuedShotgunShot = true;
+          this.reloadTime = 0;
+          return;
+        }
+      }
+      if (!this.reloadTime && this.ammo < capacity && this.reserveRounds) this.reloadTime = reload;
+    }
+  }
+
+  private equip(weapon: WeaponId) {
+    this.clearFireRequest();
+    this.cancelReload();
+    this.weapon = weapon;
+    this.burstSpread = 0;
+    this.recoil = 0;
+    if (!this.ammo) this.reload();
+  }
+
+  cycleWeapon() {
+    if (this.phase !== "playing" || !this.hasMultipleWeapons) return;
+    const owned = weaponPriority.filter(id => this.stocks.has(id));
+    const next = owned.indexOf(this.weapon) + 1;
+    if (this.hasAxe && !this.meleeWeapon && next === owned.length) {
+      this.cancelReload();
+      this.clearFireRequest();
+      this.axeSelected = true;
+      return;
+    }
+    const leavingMelee = this.axeSelected;
+    this.axeSelected = false;
+    this.equip(owned[leavingMelee ? 0 : next % owned.length]);
+  }
+
+  private team?: Defense[];
+  private abandoned(point: Point, radius: number) {
+    return this.team ? this.team.every(p => !p.health || distanceSquared(p.player,point)>radius**2)
+      : distanceSquared(this.player,point)>radius**2;
+  }
+  private updateWeaponDrop() {
+    if (this.weaponDrop) {
+      const distance = distanceSquared(this.player, this.weaponDrop);
+      if (distance < .95) {
+        const { weapon } = this.weaponDrop;
+        this.stocks.set(weapon, { loaded: weapons[weapon].capacity, reserveRounds: 2 * weapons[weapon].capacity + (this.bankedAmmo.get(weapon) ?? 0) });
+        this.bankedAmmo.delete(weapon);
+        if (weaponPriority.indexOf(weapon) < weaponPriority.indexOf(this.weapon) || (!this.ammo && !this.reloadTime && !this.reserveRounds)) this.equip(weapon);
+        this.weaponDrop = undefined;
+        this.nextWeaponTime = this.elapsed + 14;
+      } else if (this.abandoned(this.weaponDrop,20)) {
+        this.weaponDrop = undefined;
+      }
+    }
+    if (this.weaponDrop || this.elapsed < this.nextWeaponTime) return;
+    const weapon = fieldWeapons.find(id => !this.stocks.has(id));
+    if (!weapon) return;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      this.dropAngle += 2.4;
+      const radius = 5 + attempt % 3;
+      const point = { x: this.player.x + Math.cos(this.dropAngle) * radius,
+        z: this.player.z + Math.sin(this.dropAngle) * radius };
+      if (this.walkable(point) && (!this.ammoCrate || distanceSquared(point, this.ammoCrate) > 2.25)) {
+        this.weaponDrop = { ...point, weapon };
+        return;
+      }
+    }
+    this.nextWeaponTime = this.elapsed + 1;
+  }
+
+  private collectMagazine(id: WeaponId) {
+    const rounds = weapons[id].capacity;
+    const stock = this.stocks.get(id);
+    if (!stock) {
+      this.bankedAmmo.set(id, (this.bankedAmmo.get(id) ?? 0) + rounds);
+      return;
+    }
+    const wasEmpty = !stock.loaded && !stock.reserveRounds;
+    stock.reserveRounds += rounds;
+    if (wasEmpty && weaponPriority.indexOf(id) < weaponPriority.indexOf(this.weapon)) this.equip(id);
+    else if (id === this.weapon && !this.ammo) this.reload();
+  }
+
+  private updateSupply() {
+    for (const axe of this.droppedAxes) {
+      const distance = distanceSquared(this.player, axe);
+      if (distance < .95) this.hasAxe = true;
+      if (distance < .95 || this.abandoned(axe,pursuitRadius)) this.droppedAxes.delete(axe);
+    }
+    for (const stick of this.droppedSticks) {
+      const distance = distanceSquared(this.player, stick);
+      if (distance < .95) this.hasStick = true;
+      if (distance < .95 || this.abandoned(stick,pursuitRadius)) this.droppedSticks.delete(stick);
+    }
+    for (const kit of this.droppedMedkits) {
+      const distance = distanceSquared(this.player, kit);
+      if (distance < .95 && this.health < 100) {
+        this.health = Math.min(100, this.health + 32);
+        this.droppedMedkits.delete(kit);
+      } else if (this.abandoned(kit,pursuitRadius)) {
+        this.droppedMedkits.delete(kit);
+      }
+    }
+    for (const drop of this.droppedMagazines) {
+      const distance = distanceSquared(this.player, drop);
+      if (distance < .95) this.collectMagazine(drop.weapon);
+      if (distance < .95 || this.abandoned(drop,pursuitRadius)) this.droppedMagazines.delete(drop);
+    }
+    if (this.ammoCrate) {
+      const distance = distanceSquared(this.player, this.ammoCrate);
+      if (distance < .95) {
+        this.collectMagazine(this.ammoCrate.weapon);
+        this.ammoCrate = undefined;
+        this.nextSupply = this.elapsed + 5;
+      } else if (this.abandoned(this.ammoCrate,18)) {
+        this.ammoCrate = undefined;
+      }
+    }
+    if (this.ammoCrate || this.elapsed < this.nextSupply) return;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      this.supplyAngle += 2.4;
+      const radius = 5 + attempt % 3;
+      const point = {
+        x: this.player.x + Math.cos(this.supplyAngle) * radius,
+        z: this.player.z + Math.sin(this.supplyAngle) * radius,
+      };
+      if (this.walkable(point)) {
+        const owned = weaponPriority.filter(id => (this.team ?? [this]).some(hero => hero.stocks.has(id)));
+        this.ammoCrate = { ...point, weapon: owned[this.supplyIndex++ % owned.length] };
+        return;
+      }
+    }
+    this.nextSupply = this.elapsed + 1;
+  }
+
+  private makeZombie(p: Point, kind: ZombieKind, facing: number, pace: number, wave: number): Zombie {
+    const traits = zombieTraits[kind];
+    const speed = traits.speed * pace * (1 + Math.min(.18, (wave - 1) * .02));
+    const maxHealth = traits.health + Math.min(3, Math.floor(wave / 3));
+    return { ...p, kind, id: ++this.serial, health: maxHealth, maxHealth,
+      speed: Math.max(traits.minSpeed, Math.min(traits.maxSpeed, speed)), facing, flash: 0 };
+  }
+
+  private move(point: Point, dx: number, dz: number) {
+    if (this.walkable({x: point.x + dx, z: point.z})) point.x += dx;
+    if (this.walkable({x: point.x, z: point.z + dz})) point.z += dz;
+  }
+
+  private roaming = new WeakMap<Zombie, { home: Point; target?: Point; pause: number; random: () => number }>();
+
+  private wander(z: Zombie, dt: number) {
+    let walk = this.roaming.get(z);
+    if (!walk) {
+      const random = randomGenerator(chunkSeed(z.id, this.crowdSeed, 713));
+      walk = { home: {x:z.x, z:z.z}, pause: .45 + random() * 1.6, random };
+      this.roaming.set(z, walk);
+    }
+    walk.pause -= dt;
+    if (walk.pause > 0) return;
+    if (!walk.target) {
+      const angle = walk.random() * Math.PI * 2;
+      const radius = 1 + walk.random() * 1.2;
+      walk.target = {x:walk.home.x + radius * Math.sin(angle), z:walk.home.z + radius * Math.cos(angle)};
+    }
+    const dx = walk.target.x - z.x, dz = walk.target.z - z.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > .08) {
+      const turn = Math.atan2(dx,dz) - z.facing;
+      const delta = Math.atan2(Math.sin(turn), Math.cos(turn));
+      z.facing += Math.max(-1.9 * dt, Math.min(1.9 * dt, delta));
+      if (Math.abs(delta) > .4) return;
+      const stride = Math.min(distance, dt * (.55 + .1 * z.speed));
+      const x = z.x, beforeZ = z.z;
+      this.move(z, dx / distance * stride, dz / distance * stride);
+      if (Math.hypot(z.x - x, z.z - beforeZ) > stride * .15) return;
+    }
+    walk.target = undefined;
+    walk.pause = 1.6 + walk.random() * 2.8;
+  }
+
+  private moveWithTraction(point: Point, velocity: Point, targetX: number, targetZ: number,
+    acceleration: number, dt: number, onIce: boolean) {
+    const dx = targetX - velocity.x, dz = targetZ - velocity.z;
+    const change = Math.hypot(dx, dz);
+    if (change > 0) {
+      // Keep about a fifth of a second of momentum when changing direction on ice.
+      const grip = onIce ? -Math.expm1(-dt / .22) : 1;
+      const weight = Math.min(grip, acceleration * dt / change);
+      velocity.x += dx * weight;
+      velocity.z += dz * weight;
+    }
+    if (!targetX && !targetZ && Math.hypot(velocity.x, velocity.z) < .02) {
+      velocity.x = velocity.z = 0;
+    }
+    const beforeX = point.x, beforeZ = point.z;
+    this.move(point, velocity.x * dt, velocity.z * dt);
+    if (point.x === beforeX) velocity.x = 0;
+    if (point.z === beforeZ) velocity.z = 0;
+  }
+
+  private run(z: Zombie, steerX: number, steerZ: number, remaining: number, dt: number, balance: number, onIce: boolean) {
+    const acceleration = 7.5;
+    const speed = Math.min(z.speed * balance, Math.sqrt(2 * acceleration * Math.max(0, remaining)));
+    const dx = steerX * speed * dt, dz = steerZ * speed * dt;
+    if (speed && !this.walkable({x:z.x + dx, z:z.z + dz})) {
+      const side = z.id % 2 ? 1 : -1;
+      [steerX, steerZ] = [-side * steerZ, side * steerX];
+    }
+    const velocity = z.runVelocity ??= {x:0, z:0};
+    this.moveWithTraction(z, velocity, steerX * speed, steerZ * speed, acceleration, dt, onIce);
+  }
+
+  traceShot(angle = this.facing) {
+    const dx = Math.sin(angle), dz = Math.cos(angle);
+    let distance: number = weapons[this.weapon].range;
+    let victim: Zombie | undefined;
+    for (const zombie of this.zombies) {
+      const x = zombie.x - this.player.x;
+      const z = zombie.z - this.player.z;
+      const along = x * dx + z * dz;
+      const side = Math.abs(x * dz - z * dx);
+      if (along < 0 || along >= distance || side > zombieTraits[zombie.kind].hitRadius) continue;
+      distance = along;
+      victim = zombie;
+    }
+    return { victim, distance, dx, dz };
+  }
+
+  private levelShot(angle: number): ShotPath {
+    const { victim, distance, dx, dz } = this.traceShot(angle);
+    return { to: { x: this.player.x + dx * distance, z: this.player.z + dz * distance },
+      contact: victim ? { zombie: victim, zone: { part: "body" } } : undefined };
+  }
+
+  private shoot(trace?: TraceShot): Shot {
+    this.ammo--;
+    this.shotIn = weapons[this.weapon].interval;
+    const firedWeapon = this.weapon;
+    const depletedWeapon = !this.ammo && !this.reserveRounds ? firedWeapon : undefined;
+    const profile = weapons[firedWeapon];
+    this.recoil = profile.kick;
+    const spread = this.spreadDegrees * Math.PI / 180;
+    this.burstSpread = Math.min(profile.maxBloom, this.burstSpread + profile.bloom);
+    this.recoveryAt = this.elapsed + profile.interval + .045;
+    const radius = spread ? spread * Math.sqrt(this.random()) : 0;
+    const bearing = radius ? this.random() * Math.PI * 2 : 0;
+    const yawOffset = radius * Math.cos(bearing);
+    const pitchOffset = radius * Math.sin(bearing);
+    const tracePellet = (yaw: number, pitch: number) => trace
+      ? trace(this.player, this.facing, profile.range, yaw, pitch)
+      : this.levelShot(this.facing + yaw);
+    const path = tracePellet(yawOffset, pitchOffset);
+    let pellets: Impact[] | undefined;
+    if (firedWeapon === "shotgun") {
+      this.shotgunFiredAt = this.elapsed;
+      // Trace the entire fan before applying damage so a defeated zombie still blocks this blast.
+      const fan = [{ path, yaw: yawOffset }];
+      const turn = this.random() * Math.PI * 2;
+      for (let i=0; i<5; i++) {
+        const direction = turn + i * Math.PI * 2 / 5;
+        const radius = .036 + .016 * this.random();
+        const yaw = yawOffset + Math.cos(direction) * radius;
+        fan.push({ path: tracePellet(yaw, pitchOffset + Math.sin(direction) * radius), yaw });
+      }
+      pellets = fan.map(({ path, yaw }) => {
+        if (path.contact && path.contact.zombie.health <= 0) path = { ...path, contact: undefined };
+        return this.resolveAttack(path, this.facing+yaw, firedWeapon);
+      });
+    }
+    this.forest.hearShot(path.muzzle ?? this.player);
+    if (!this.ammo) {
+      this.reload();
+      if (!this.reloadTime) {
+        const next = weaponPriority.find(id => {
+          const stock = this.stocks.get(id);
+          return stock && (stock.loaded || stock.reserveRounds);
+        });
+        if (next) this.equip(next);
+      }
+    }
+    if (pellets) {
+      const primary = pellets.find(hit => hit.killed) ?? pellets.find(hit => hit.hit) ?? pellets[0];
+      return { ...primary, weapon: firedWeapon, depletedWeapon, pellets };
+    }
+    return { ...this.resolveAttack(path, this.facing + yawOffset, firedWeapon), depletedWeapon };
+  }
+
+  meleeTarget() {
+    let nearest: Zombie | undefined;
+    let reach = this.meleeWeapon === "axe" ? 1.4 : 1.65;
+    for (const zombie of this.zombies) {
+      const dx = zombie.x - this.player.x, dz = zombie.z - this.player.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > reach || dx * Math.sin(this.facing) + dz * Math.cos(this.facing) < distance * .5) continue;
+      reach = distance;
+      nearest = zombie;
+    }
+    return nearest;
+  }
+
+  private swingMelee(weapon: MeleeWeapon) {
+    this.shotIn = weapon === "axe" ? .8 : .58;
+    const target = this.meleeTarget();
+    const path: ShotPath = target
+      ? { to: {x: target.x, z: target.z}, contact: {zombie: target, zone: {part: "body"}} }
+      : { to: {...this.player} };
+    return this.resolveAttack(path, this.facing, weapon);
+  }
+
+  private resolveAttack(path: ShotPath, angle: number, weapon: Shot["weapon"]): Shot {
+    const victim = path.contact?.zombie;
+    if (victim && path.contact) {
+      this.forest.hit(victim);
+      const zone = path.contact.zone;
+      victim.hitZone = zone;
+      if (zone.part === "leg") victim.stumble = { side: zone.side, remaining: stumbleDuration };
+      victim.flash = .22;
+      victim.hitAngle = path.muzzle ? Math.atan2(path.to.x - path.muzzle.x, path.to.z - path.muzzle.z) : angle;
+      if (zone.part === "head" && path.muzzle && path.to.y !== undefined) {
+        const dx = path.to.x - path.muzzle.x, dz = path.to.z - path.muzzle.z;
+        victim.hitElevation = Math.atan2(path.to.y - path.muzzle.y, Math.hypot(dx, dz));
+      } else {
+        victim.hitElevation = 0;
+      }
+      // Signed distance from the ray to the body, measured across the shot.
+      victim.hitOffset = ((path.to.x - victim.x) * Math.cos(victim.hitAngle) - (path.to.z - victim.z) * Math.sin(victim.hitAngle)) / zombieTraits[victim.kind].hitRadius;
+      victim.health = Math.max(0, victim.health - (weapon === "axe" ? 2 : 1));
+      if (victim.health === 0) {
+        this.zombies.splice(this.zombies.indexOf(victim), 1);
+        this.kills++;
+        const profession = zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed));
+        let drops: Set<Point> | undefined;
+        if (profession === "hockeyPlayer") drops = this.droppedSticks;
+        if (profession === "firefighter") drops = this.droppedAxes;
+        if (profession === "doctor") drops = this.droppedMedkits;
+        const ammoType = profession === "soldier" ? "ak" : profession === "police" ? "pistol" : undefined;
+        if ((ammoType || drops) && chunkSeed(victim.id, this.crowdSeed, 4861) < .4 * 2 ** 32) {
+          const beside = { x: victim.x + .65 * Math.cos(victim.facing), z: victim.z - .65 * Math.sin(victim.facing) };
+          victim.droppedStick = drops === this.droppedSticks;
+          const point = this.walkable(beside) ? beside : { x: victim.x, z: victim.z };
+          if (ammoType) this.droppedMagazines.add({ ...point, weapon: ammoType });
+          else drops?.add(point);
+        }
+      }
+    }
+    return {weapon, from: {...this.player}, ...path, hit: !!victim, killed: victim?.health === 0 ? victim : undefined};
+  }
+
+  step(dt: number, input: DefenseInput, room?: Defense, team?: Defense[]): Shot | undefined {
+    if (this.phase !== "playing") return;
+    this.elapsed += dt;
+    const recoveryTime = Math.max(0, Math.min(dt, this.elapsed - this.recoveryAt));
+    this.burstSpread = Math.max(0, this.burstSpread - 8 * recoveryTime);
+    const { move, aim, fire } = input;
+    this.hurt = Math.max(0, this.hurt - dt);
+    this.recoil = Math.max(0, this.recoil - dt * 13);
+    this.shotIn = Math.max(0, this.shotIn - dt);
+    this.advanceReload(dt, fire);
+    this.moveWithTraction(this.player, this.velocity, move.x * playerSpeed, move.z * playerSpeed,
+      move.x || move.z ? 20 : 29, dt, isRinkIce(this.player));
+    const movingFraction = Math.min(1, Math.hypot(this.velocity.x, this.velocity.z) / playerSpeed);
+    const targetSteadiness = 1 - movingFraction;
+    this.steadiness += Math.max(-7 * dt, Math.min(2.4 * dt, targetSteadiness - this.steadiness));
+    this.team = team;
+    if (room) this.copyRoom(room);
+    this.updateSupply();
+    this.updateWeaponDrop();
+    if (!room) this.advanceHorde(dt,move,[this]);
+    if (this.phase !== "playing") return;
+    if (aim !== undefined) this.facing = aim;
+    else if (Math.hypot(this.velocity.x, this.velocity.z) > .12) this.facing = Math.atan2(this.velocity.x, this.velocity.z);
+    if ((!fire && !this.queuedShotgunShot) || this.shotIn) return;
+    this.clearFireRequest();
+    if (this.meleeWeapon) return this.swingMelee(this.meleeWeapon);
+    if (this.reloadTime) return;
+    if (this.ammo) return this.shoot(input.trace);
+  }
+
+  advanceHorde(dt: number, move: Point, team: Defense[]) {
+    const anchor = team[0];
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      if (this.zombies[i].restingGroup === undefined && team.every(p => distanceSquared(p.player, this.zombies[i]) > pursuitRadius ** 2)) this.zombies.splice(i, 1);
+    }
+    this.forest.update(anchor.player, this.zombies, this.canEnter, this.walkable,
+      ({point,kind,facing}) => this.makeZombie(point, kind, facing, 1, 1));
+    const chasing = this.zombies.reduce((n, z) => n + Number(z.restingGroup === undefined || z.soundTarget !== undefined), 0);
+    const capacity = Math.min(16, 7 + this.wave);
+    const arrival = this.waves.next(dt, anchor.player, move, chasing < capacity, this.canEnter);
+    if (arrival) {
+      const {x,z,kind,pace} = arrival;
+      this.zombies.push(this.makeZombie({x,z}, kind, Math.atan2(anchor.player.x-x, anchor.player.z-z), pace, this.wave));
+    }
+    // Predict from actual travel, including braking and collisions with trees.
+    const blend = 1 - Math.exp(-dt * 3);
+    this.travel.x += (anchor.velocity.x - this.travel.x) * blend;
+    this.travel.z += (anchor.velocity.z - this.travel.z) * blend;
+    const travelSpeed = Math.hypot(this.travel.x, this.travel.z);
+    for (const z of this.zombies) {
+      z.previous ??= { x: z.x, z: z.z, facing: z.facing };
+      z.previous.x = z.x;
+      z.previous.z = z.z;
+      z.previous.facing = z.facing;
+      z.flash = Math.max(0, z.flash - dt);
+      if (z.stumble) {
+        z.stumble.remaining -= dt;
+        if (z.stumble.remaining <= 0) z.stumble = undefined;
+      }
+      const sound = z.soundTarget;
+      const onIce = isRinkIce(z);
+      if (z.restingGroup !== undefined && !sound) {
+        if (onIce && z.runVelocity && (z.runVelocity.x || z.runVelocity.z)) {
+          this.moveWithTraction(z, z.runVelocity, 0, 0, 7.5, dt, true);
+        } else {
+          z.runVelocity = undefined;
+          this.wander(z, dt);
+        }
+        continue;
+      }
+      this.roaming.delete(z);
+      const nearest = team.reduce((a,b) => distanceSquared(a.player,z) <= distanceSquared(b.player,z) ? a : b);
+      const target = sound ?? nearest.player;
+      const dx = target.x - z.x;
+      const dz = target.z - z.z;
+      const distance = Math.hypot(dx, dz);
+      if (sound && distance <= 1.4) {
+        delete z.soundTarget;
+        if (onIce && z.runVelocity) this.moveWithTraction(z, z.runVelocity, 0, 0, 7.5, dt, true);
+        else z.runVelocity = undefined;
+        continue;
+      }
+      // A pursuer needs a few strides to turn when Santa cuts across its path.
+      // Keep the same side of the group across frames. Flankers aim across
+      // Santa's route, while every fifth pursuer continues directly towards him.
+      const lane = sound ? 0 : approachLanes[z.id % approachLanes.length];
+      const far = Math.min(1, Math.max(0, (distance - 1.2) / 6));
+      const forwardX = travelSpeed > .5 ? this.travel.x / travelSpeed : dx / Math.max(distance, .001);
+      const forwardZ = travelSpeed > .5 ? this.travel.z / travelSpeed : dz / Math.max(distance, .001);
+      const lead = Math.abs(lane) * far * (z.kind === "runner" ? 1.7 : 1.2);
+      const across = lane * far * 4.3;
+      const aimX = dx + this.travel.x * lead + forwardZ * across;
+      const aimZ = dz + this.travel.z * lead - forwardX * across;
+      const turn = Math.atan2(aimX, aimZ) - z.facing;
+      const shortestTurn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const maxTurn = (distance < 2 ? 3.3 : 2.45) * dt;
+      z.facing += Math.max(-maxTurn, Math.min(maxTurn, shortestTurn));
+      if (distance > .72 || z.kind === "runner" || onIce) {
+        const balance = 1 - .72 * (z.stumble?.remaining ?? 0) / stumbleDuration;
+        const stride = Math.min(distance - .72, z.speed * balance * dt);
+        const beforeX = z.x, beforeZ = z.z;
+        // Spread the front row of a pack so individual pursuers stay visible.
+        let steerX = Math.sin(z.facing), steerZ = Math.cos(z.facing);
+        for (const other of this.zombies) {
+          if (other === z) continue;
+          const ox = z.x - other.x, oz = z.z - other.z;
+          const gap = Math.hypot(ox, oz);
+          if (gap > .001 && gap < 1.05) {
+            const push = (1.05 - gap) * 1.65 / gap;
+            steerX += ox * push;
+            steerZ += oz * push;
+          }
+        }
+        const magnitude = Math.max(1, Math.hypot(steerX, steerZ));
+        if (z.kind === "runner" || onIce) {
+          this.run(z, steerX / magnitude, steerZ / magnitude, distance - .72, dt, balance, onIce);
+        } else {
+          this.move(z, steerX / magnitude * stride, steerZ / magnitude * stride);
+          if (Math.hypot(z.x - beforeX, z.z - beforeZ) < stride * .25) {
+            const side = z.id % 2 ? 1 : -1;
+            this.move(z, -dz / distance * stride * side, dx / distance * stride * side);
+          }
+          // Carry the actual entry speed through the gate, including any sidestep.
+          if (dt > 0 && isRinkIce(z)) z.runVelocity = {x:(z.x-beforeX)/dt, z:(z.z-beforeZ)/dt};
+          else z.runVelocity = undefined;
+        }
+      } else {
+        z.runVelocity = undefined;
+      }
+      const d2 = distanceSquared(nearest.player, z);
+      if (d2 < 1.05 && !nearest.hurt) {
+        nearest.health = Math.max(0, nearest.health - 16);
+        nearest.hurt = .85;
+        if (!nearest.health) { nearest.phase = "lost"; if (team.length === 1) return; }
+      }
+    }
+  }
+
+  copyRoom(source: Defense) {
+    this.zombies = source.zombies;
+    this.forest = source.forest;
+    this.ammoCrate = source.ammoCrate;
+    this.weaponDrop = source.weaponDrop;
+    this.supplyIndex = source.supplyIndex;
+    this.nextSupply = source.nextSupply;
+    this.nextWeaponTime = source.nextWeaponTime;
+    this.kills = source.kills;
+    this.droppedAxes = source.droppedAxes;
+    this.droppedSticks = source.droppedSticks;
+    this.droppedMagazines = source.droppedMagazines;
+    this.droppedMedkits = source.droppedMedkits;
+  }
+
+  playerState() {
+    return { player: this.player, facing: this.facing, health: this.health, hurt: this.hurt,
+      weapon: this.weapon, loaded: this.ammo, reserve: this.reserveRounds, reloadTime: this.reloadTime,
+      recoil: this.recoil, steadiness: this.steadiness, hasAxe: this.hasAxe, hasStick: this.hasStick,
+      axeSelected: this.axeSelected, swing: this.shotIn, elapsed: this.elapsed };
+  }
+
+  applyPlayer(state: ReturnType<Defense["playerState"]>) {
+    const { loaded, reserve, axeSelected, swing, ...fields } = state;
+    Object.assign(this, fields);
+    this.axeSelected = axeSelected;
+    this.shotIn = swing;
+    this.stocks.set(state.weapon, {loaded, reserveRounds: reserve});
+  }
+
+  applyWave(number: number, seed: number) {
+    this.waves.number = number;
+    this.crowdSeed = seed;
+  }
+}

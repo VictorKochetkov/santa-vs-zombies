@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { Scene } from "@babylonjs/core/scene.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { createRagdoll } from "../src/ragdoll.ts";
+
+const snow = (x, z) => .18 * x - .12 * z;
+function simulate(rate, direction) {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const root = new TransformNode("root", scene);
+  root.position.set(6, snow(6, 8), 8);
+  root.rotation.y = .3;
+  root.scaling.set(1.12, .95, .95);
+  const make = (parent, x, y, z) => {
+    const node = new TransformNode("joint", scene);
+    node.parent = parent;
+    node.position.set(x, y, z);
+    return node;
+  };
+  const torso = make(root, 0, .84, 0);
+  const head = make(torso, 0, .6, .05);
+  const limbs = [-1, 1].map(side => {
+    const hip = make(root, side * .1, .82, 0);
+    const knee = make(hip, 0, -.39, 0);
+    const ankle = make(knee, 0, -.35, 0);
+    const shoulder = make(torso, side * .2, .43, 0);
+    const elbow = make(shoulder, 0, -.28, 0);
+    shoulder.rotation.x = -.35 * side;
+    if (side > 0) elbow.scaling.x = -1;
+    return { hip, knee, ankle, shoulder, elbow };
+  });
+  const position = node => node.computeWorldMatrix(true).getTranslation();
+  const joints = root.getDescendants().slice();
+  const before = joints.map(position);
+  const body = createRagdoll(root, torso, head, limbs, Vector3.Zero(), new Vector3(direction, 0, 0), .3, snow);
+  joints.forEach((joint, i) => assert.ok(Vector3.Distance(before[i], position(joint)) < .00001));
+  for (let frame = 1; frame <= 4 * rate; frame++) body.update(frame / rate);
+  assert.ok(body.landed);
+  const result = joints.map(position);
+  assert.ok(result.every(p => p.y >= snow(p.x, p.z) - .001));
+  assert.ok(body.neck.y < snow(body.neck.x, body.neck.z) + .36);
+  for (const { hip, knee, ankle, shoulder, elbow } of limbs) {
+    for (const [a, b] of [[hip, knee], [knee, ankle], [shoulder, elbow]]) {
+      const expected = Vector3.Distance(before[joints.indexOf(a)], before[joints.indexOf(b)]);
+      assert.ok(Math.abs(Vector3.Distance(position(a), position(b)) - expected) < .02);
+    }
+  }
+  engine.dispose();
+  return result;
+}
+
+test("a posed body keeps its joints attached and settles on the same slope at 30 and 120 fps", () => {
+  const slow = simulate(30, 1), fast = simulate(120, 1);
+  slow.forEach((p, i) => assert.ok(Vector3.Distance(p, fast[i]) < .001));
+  const opposite = simulate(60, -1);
+  assert.ok(slow[1].x - opposite[1].x > .3);
+});

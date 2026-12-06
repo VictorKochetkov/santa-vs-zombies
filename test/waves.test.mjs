@@ -1,0 +1,47 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Waves } from "../src/waves.ts";
+import { randomGenerator } from "../src/world.ts";
+
+const origin = { x: 0, z: 0 };
+
+test("a wave has nearby scouts, a denser main group, then a gap before the next wave", () => {
+  for (const seed of [13, 61, 255]) {
+    const waves = new Waves(randomGenerator(seed));
+    waves.begin(origin);
+    const entries = [];
+    let time = 0;
+    while (waves.number === 1 && time < 40) {
+      time += 1/60;
+      const point = waves.next(1/60, origin, origin, true, () => true);
+      if (point) entries.push({ ...point, time });
+    }
+    assert.equal(waves.number, 2);
+    assert.equal(entries.length, 7);
+    const [first, second] = entries;
+    assert.ok(Math.hypot(first.x - second.x, first.z - second.z) < 2);
+    assert.ok(second.time - first.time > .7);
+    assert.ok(entries[5].time - entries[3].time < 1.0);
+    assert.ok(time - entries.at(-1).time >= 6);
+    assert.ok(entries.every(p => Math.hypot(p.x, p.z) >= 12));
+  }
+});
+
+test("blocked arrivals and full crowds do not stall waves or build up a backlog", () => {
+  const waves = new Waves(randomGenerator(19));
+  waves.begin(origin);
+  for (let frame=0; frame<3000; frame++) {
+    assert.equal(waves.next(1/60, origin, origin, frame % 2 === 0, () => false), undefined);
+  }
+  assert.ok(waves.number >= 3);
+  const arrivals = [];
+  for (let frame=0; frame<1200; frame++) {
+    const entry = waves.next(1/60, origin, origin, true, point => point.x > 3);
+    if (entry) {
+      assert.ok(entry.x > 3);
+      arrivals.push(frame);
+    }
+  }
+  assert.ok(arrivals.length > 3);
+  assert.ok(arrivals.slice(1).every((time,i) => time - arrivals[i] > 10));
+});

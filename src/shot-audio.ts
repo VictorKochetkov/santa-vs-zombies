@@ -1,0 +1,95 @@
+import { randomGenerator } from "./world.ts";
+import { pumpTiming, type WeaponId } from "./weapons.ts";
+
+const reports = {
+  shotgun: { seed: 3401, length: .62, cutoff: 3600, attack: 1.4, crackDecay: 82,
+    mid: 1.26, midDecay: 23, bass: 1.05, pitch: 106, bassDecay: 21, tickAt: .038, tick: .5, level: .64 },
+  // A bright snap and a light, separate tick.
+  pistol: { seed: 701, length: .15, cutoff: 4800, attack: 1.15, crackDecay: 170,
+    mid: .32, midDecay: 58, bass: .19, pitch: 245, bassDecay: 75, tickAt: .029, tick: .44, level: .34 },
+  // A broad crack with a lower, longer rumble.
+  ak: { seed: 1301, length: .31, cutoff: 3200, attack: .93, crackDecay: 100,
+    mid: .94, midDecay: 26, bass: .7, pitch: 133, bassDecay: 30, tickAt: .048, tick: .28, level: .43 },
+  // A compact midrange knock with a tight double click.
+  mp5: { seed: 1901, length: .095, cutoff: 1950, attack: .44, crackDecay: 220,
+    mid: 1.1, midDecay: 92, bass: .39, pitch: 345, bassDecay: 105, tickAt: .012, tick: .72, level: .33 },
+} as const;
+
+// Two textured slides, each ending with a short mechanical stop.
+function addPump(samples: Float32Array, rate: number) {
+  const noise = randomGenerator(884);
+  for (const [start, end, cutoff, level] of [
+    [pumpTiming.pull, pumpTiming.back, 1650, .24],
+    [pumpTiming.push, pumpTiming.shut, 2800, .34],
+  ]) {
+    let edge = 0, body = 0, previous = 0, peak = .001;
+    const begin = Math.round(start * rate);
+    const count = Math.ceil((end-start + .044) * rate);
+    const stroke = new Float32Array(count);
+    const edgeFilter = 1-Math.exp(-2*Math.PI*cutoff/rate);
+    const bodyFilter = 1-Math.exp(-2*Math.PI*420/rate);
+    for (let i=0; i<count; i++) {
+      const t = i/rate, latch = t-(end-start);
+      edge += (noise()*2-1-edge)*edgeFilter;
+      body += (edge-body)*bodyFilter;
+      const slide = latch < 0 ? Math.sin(Math.PI*t/(end-start))**1.3 : 0;
+      const stop = latch < 0 ? 0 : (1-Math.exp(-latch*4000))*Math.exp(-latch*155);
+      const rasp = .49 + .19*Math.sin(2*Math.PI*(68*t+210*t*t));
+      stroke[i] = (slide*rasp*(edge-body) + stop*(edge-previous+1.6*body)) * Math.min(1,(count-1-i)/(.004*rate));
+      previous = edge;
+      peak = Math.max(peak,Math.abs(stroke[i]));
+    }
+    for (let i=0; i<count; i++) samples[begin+i] += level*stroke[i]/peak;
+  }
+}
+
+function makeReport(audio: AudioContext, weapon: WeaponId) {
+  const p = reports[weapon];
+  const rate = audio.sampleRate;
+  const buffer = audio.createBuffer(1, Math.ceil(rate * p.length), rate);
+  const samples = buffer.getChannelData(0);
+  const noise = randomGenerator(p.seed);
+  const filter = (hz: number) => 1 - Math.exp(-2 * Math.PI * hz / rate);
+  const edgeFilter = filter(p.cutoff), midFilter = filter(p.cutoff * .36), lowFilter = filter(240);
+  let edge = 0, mid = 0, low = 0, phase = 0, peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    edge += (noise() * 2 - 1 - edge) * edgeFilter;
+    mid += (edge - mid) * midFilter;
+    low += (mid - low) * lowFilter;
+    phase += (2 * Math.PI * p.pitch / rate) * (.78 + .65 * Math.exp(-t * 85));
+    const crack = (edge - mid) * p.attack * Math.exp(-t * p.crackDecay);
+    const body = (mid - low) * p.mid * Math.exp(-t * p.midDecay);
+    const thump = (.58 * Math.sin(phase) + 1.6 * low) * p.bass * Math.exp(-t * p.bassDecay);
+    const tick = t < p.tickAt ? 0 : (edge - low) * p.tick * Math.exp(-(t - p.tickAt) * 195);
+    samples[i] = (crack + body + thump + tick) * Math.min(1, i / (.0006 * rate), (samples.length - 1 - i) / (.006 * rate));
+    peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  const gain = p.level / peak;
+  for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+  if (weapon === "shotgun") addPump(samples, rate);
+  return buffer;
+}
+
+export function createShotAudio() {
+  const buffers = new Map<WeaponId, AudioBuffer>();
+  let lastGameTime = -Infinity, lastStart = 0;
+  return (audio: AudioContext | undefined, weapon: WeaponId, firedAt: number) => {
+    if (audio?.state !== "running") return;
+    let buffer = buffers.get(weapon);
+    if (!buffer) {
+      buffer = makeReport(audio, weapon);
+      buffers.set(weapon, buffer);
+    }
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = .975 + Math.random() * .05;
+    source.connect(audio.destination);
+    source.onended = () => source.disconnect();
+    // Two simulation ticks can fire in one render frame. Keep the audible gap.
+    const gap = firedAt - lastGameTime;
+    lastStart = gap > 0 && gap < .3 ? Math.max(audio.currentTime, lastStart + gap) : audio.currentTime;
+    lastGameTime = firedAt;
+    source.start(lastStart);
+  };
+}

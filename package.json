@@ -1,0 +1,21 @@
+{
+  "name": "santa-vs-zombie",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test",
+    "preview": "vite preview --host 0.0.0.0",
+    "start": "node server/start.mjs"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.38.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

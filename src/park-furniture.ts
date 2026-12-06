@@ -1,0 +1,236 @@
+import { hotdogTrailer } from "./hotdog-trailer";
+import { lightReindeer, holidaySleigh, lanternDecoration } from "./holiday-decor";
+import { carousel } from "./carousel";
+import type { createParkEffects } from "./park-effects";
+import { drawParkDetail, postboxSign } from "./park-details";
+import { Batch, box, cylinder, sphere, v } from "./park-batch";
+import { parkedCar } from "./park-cars";
+import { kiosk, rinkBoard, kioskSigns } from "./park-amenities";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { CreateCylinderVertexData } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Scene } from "@babylonjs/core/scene";
+import { heightAt, parkDistrict, parkFixtures, type ParkFixture } from "./park-layout";
+import { chunkAt, type Point } from "./world";
+import { applyCameraCutout, material } from "./materials";
+import type { CastShadow } from "./winter-light";
+
+const glass = CreateCylinderVertexData({diameterTop:1,diameterBottom:.65,height:1,tessellation:6});
+const cap = CreateCylinderVertexData({diameterBottom:1,diameterTop:.18,height:1,tessellation:6});
+const flag = new VertexData();
+flag.positions = [-.5,0,0,.5,0,0,.09,-1,.12];
+flag.indices = [0,1,2];
+const iron = "#294543", brass = "#bd975c", snow = "#e9eff1";
+
+function lamp(item: ParkFixture, solid: Batch, lit: Batch) {
+  const {x,z}=item, y=heightAt(x,z);
+  const piece = (shape:VertexData,h:number,w:number,t:number,color:string,target=solid)=>
+    target.add(shape,v(x,y+h,z),v(w,t,w),color);
+  piece(cylinder,.10,.46,.25,iron); piece(cap,.32,.38,.28,iron);
+  piece(cylinder,.51,.21,.23,iron); piece(cylinder,1.71,.105,2.4,iron);
+  for (const h of [.48,.64,2.73,2.84]) piece(cylinder,h,.178,.055,brass);
+  for (let i=0;i<6;i++) {
+    const a=i*Math.PI/3, dx=Math.cos(a), dz=Math.sin(a);
+    solid.rod(v(x+dx*.069,y+.59,z+dz*.069),v(x+dx*.055,y+1.35,z+dz*.055),.030,"#4f6962");
+    solid.rod(v(x+dx*.095,y+2.89,z+dz*.095),v(x+dx*.19,y+3.035,z+dz*.19),.040,brass);
+  }
+  piece(glass,2.99,.53,.21,iron);
+  piece(glass,3.32,.52,.49,"#ffdd9b",lit);
+  for (let n=0;n<6;n++) {
+    // Radial frame surrounding the amber panes.
+    const a=2*Math.PI*n/6, dx=Math.cos(a), dz=Math.sin(a);
+    solid.rod(v(x+dx*.17,y+3.075,z+dz*.17),v(x+dx*.26,y+3.565,z+dz*.26),.032,iron);
+  }
+  piece(cylinder,3.56,.54,.04,brass);
+  piece(cap,3.67,.66,.23,iron); piece(cap,3.72,.52,.18,snow);
+  piece(sphere,3.845,.11,.14,brass);
+}
+
+function bench(item: ParkFixture, batch: Batch) {
+  const {x,z,side}=item, floor=heightAt(x,z);
+  const at=(d:number,h:number,l:number)=>v(x+side*d,floor+h,z+l);
+  for (const l of [-.67,.67]) {
+    for (const d of [-.19,.20]) {
+      const foot=at(d,0,l);
+      foot.y=heightAt(foot.x,foot.z)-.04;
+      batch.rod(foot,at(d,.51,l),.08,iron);
+    }
+    batch.rod(at(.19,.28,l),at(.29,.97,l),.065,iron);
+    batch.rod(at(-.23,.42,l),at(-.23,.69,l),.045,iron);
+    batch.rod(at(-.23,.69,l),at(.24,.69,l),.05,brass);
+    batch.rod(at(-.18,.18,l),at(.16,.41,l),.042,iron);
+    batch.rod(at(.19,.18,l),at(-.16,.41,l),.042,iron);
+  }
+  const woods=["#a7673e","#ab7047","#89563a","#a86b40"];
+  for (let i=0;i<4;i++) {
+    const d=-.21+i*.13;
+    batch.add(box,at(d,.48,0),v(.114,.077,1.97),woods[i]);
+  }
+  for (let i=0;i<2;i++) {
+    const d=.239+.029*i;
+    batch.add(box,at(d,.73+.159*i,0),v(.072,.127,2.03),woods[i]);
+  }
+  batch.add(box,at(-.147,.526,-.52),v(.16,.025,.78),"#d8e2de");
+  for (const l of [-.67,.67])
+    for (const h of [.73,.889]) batch.add(sphere,at(.19,h,l),v(.035,.048,.048),brass);
+  batch.add(box,at(.268,.962,0),v(.081,.022,2.01),snow);
+}
+
+function festoon(a: ParkFixture,b: ParkFixture,solid: Batch,lit: Batch,parity: number) {
+  const point=(t:number)=>v(a.x+(b.x-a.x)*t,
+    2.92+heightAt(a.x,a.z)*(1-t)+heightAt(b.x,b.z)*t-.59*4*t*(1-t), a.z+(b.z-a.z)*t);
+  const palette=["#ffbc69","#f88e83","#96d8cb","#ffe1a3"];
+  const flags=["#b94740","#2e7b6c","#dca750"];
+  for (let i=1;i<=16;i++) {
+    const p=point(i/16);
+    solid.rod(point((i-1)/16),p,.015,iron);
+    if (i===16) continue;
+    if (i%2===0) {
+      solid.add(flag,p,v(.39,.42,.3),flags[(i/2+parity)%3]);
+    } else {
+      const paper = i===5 || i===11;
+      const radius = paper ? .25 : .107;
+      solid.rod(p,p.add(v(0,-.09,0)),.019,iron);
+      lit.add(sphere,p.add(v(0,-.09-radius/2,0)),v(radius,radius*(paper?1.26:1),radius),palette[((i-1)/2+parity)%4]);
+      if (paper) {
+        for (const h of [.22,.64,.90])
+          solid.add(cylinder,p.add(v(0,-.09-radius*h,0)),v(radius*.94,.016,radius*.94),"#b88160");
+        solid.add(cylinder,p.add(v(0,-.09-radius*1.12,0)),v(.08,.035,.08),brass);
+      }
+    }
+  }
+}
+
+function decorateSpruce(center: Point, solid: Batch, lit: Batch) {
+  const {x, z} = center;
+  const floor = heightAt(x, z);
+  const piece = (shape: VertexData, h: number, width: number, depth: number, color: string) =>
+    solid.add(shape, v(x, floor + h, z), v(width, depth, width), color);
+  piece(cylinder, .13, 2.03, .34, "#574846");
+  piece(cylinder, .36, 1.94, .18, "#983a37");
+  piece(cylinder, .45, 1.99, .045, brass);
+  piece(cylinder, .49, 1.89, .055, snow);
+
+  // The garland follows the taper of the spruce sprays with scallops between boughs.
+  function onGarland(t: number) {
+    const angle = t * Math.PI * 9;
+    const radius = 2.42 * (1 - t) ** .91 + .09;
+    const sag = .12 * (1 - t) * (1 - Math.cos(angle * 4));
+    return v(x + radius * Math.cos(angle), floor + 1.36 + 4.77 * t - sag, z + radius * Math.sin(angle));
+  }
+  const baubles = ["#e44442", "#ecc065", "#409d9b", "#bb2b3f"];
+  let prev = onGarland(0);
+  for (let i = 1; i <= 108; i++) {
+    const p = onGarland(i / 108);
+    solid.rod(prev, p, .026, brass);
+    if (i % 2 === 0) {
+      lit.add(sphere, p, v(.083, .10, .083), i % 6 === 0 ? "#fff2bc" : "#ffd186");
+    }
+    if (i % 4 === 1) {
+      const size = .30 - .14 * i / 108;
+      const hook = p.add(v(0, -.05, 0));
+      solid.rod(p, hook, .035, brass);
+      solid.add(cylinder,hook,v(size*.30,.055,size*.30),brass);
+      solid.add(sphere, hook.add(v(0, -size / 2, 0)), v(size, size, size), baubles[((i - 1) / 4) % baubles.length]);
+    }
+    prev = p;
+  }
+
+  // Each ray has two faces meeting at a raised ridge.
+  const crown = v(x, floor + 6.72, z);
+  const turn = Quaternion.RotationYawPitchRoll(2 * Math.PI / 3, 0, 0);
+  for (let i = 0; i < 10; i++) {
+    const edge = (j: number) => {
+      const angle = Math.PI / 2 + j * Math.PI / 5;
+      const radius = j % 2 === 0 ? .59 : .265;
+      return [radius * Math.cos(angle), radius * Math.sin(angle), 0];
+    };
+    const facet = new VertexData();
+    facet.positions = [0, 0, .15, ...edge(i), ...edge(i + 1)];
+    facet.indices = [0, 1, 2];
+    lit.add(facet, crown, v(1, 1, 1), i % 2 ? "#ffc55d" : "#fff3b3", turn);
+  }
+}
+
+function parkMap(scene:Scene) {
+  const surface=material(scene,"#ffffff","enamel park guide");
+  const texture=new DynamicTexture("avenue guide",{width:512,height:480},scene,false);
+  const g=texture.getContext() as CanvasRenderingContext2D;
+  g.fillStyle="#174641"; g.fillRect(0,0,512,480);
+  g.strokeStyle="#c8b17f";g.lineWidth=7;g.strokeRect(12,12,488,456);
+  g.textAlign="center";g.fillStyle="#fff0cf";g.font="bold 44px sans-serif";
+  g.fillText("ГОРОДСКОЙ",256,79);g.fillText("ПАРК",256,131);
+  g.fillStyle="#a6c4ac";g.fillRect(43,160,426,258);
+  g.strokeStyle="#fcf1d8";g.lineWidth=17;
+  for(const z of [226,359]){g.beginPath();g.moveTo(44,z);g.lineTo(467,z);g.stroke();}
+  for(const x of [132,358]){g.beginPath();g.moveTo(x,161);g.lineTo(x,417);g.stroke();}
+  g.beginPath();g.arc(251,291,56,0,Math.PI*2);g.stroke();
+  g.fillStyle="#b3463c";g.beginPath();g.arc(132,226,15,0,Math.PI*2);g.fill();
+  texture.update();surface.diffuseTexture=texture;surface.emissiveColor.set(.12,.12,.1);
+  return surface;
+}
+
+export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vector3, cameraAxis: Vector3, effects: ReturnType<typeof createParkEffects>) {
+  const paint=material(scene,"#ffffff","painted iron and wood");
+  const glow=material(scene,"#ffffff","festive lights");
+  glow.disableLighting=true; glow.emissiveColor.set(1,1,1);
+  // StandardMaterial modulates its emissive contribution by the vertex colors.
+  glow.backFaceCulling=false;paint.backFaceCulling=false;
+  applyCameraCutout(player, cameraAxis, paint, glow);
+  const guide=parkMap(scene);
+  const signs = kioskSigns(scene);
+  const postal = postboxSign(scene);
+  return (origin:Point,root:TransformNode) => {
+    const cell=chunkAt(origin),items=parkFixtures(cell);
+    const solid=new Batch(),lit=new Batch();
+    for(const item of items) {
+      if(item.kind==="lamp") {
+        lamp(item,solid,lit);
+        lanternDecoration(item,solid,lit,cell);
+      }
+      else if (item.kind==="reindeer" || item.kind==="fawn") lightReindeer(item,solid,lit);
+      else if (item.kind==="sleigh") holidaySleigh(item,solid,lit);
+      else if (item.kind === "hotdogTrailer") hotdogTrailer(item,solid,lit,signs[2],root);
+      else if (item.kind === "kiosk") kiosk(item, solid, lit, signs, root);
+      else if (item.kind === "carousel") {
+        const ride=carousel(item,solid,lit,root,paint);
+        cast(ride); effects.track(ride,item);
+      }
+      else if (item.kind === "car") effects.trackCar(item,parkedCar(item,solid,lit,root,paint,glow,effects.damage),root);
+      else if (item.kind === "board") rinkBoard(item, solid);
+      else if (item.kind === "spruce") decorateSpruce(item, solid, lit);
+      else if(item.kind==="bench") bench(item,solid);
+      else if (item.kind === "parkingSign") {
+        const {x,z}=item, y=heightAt(x,z);
+        solid.rod(v(x,y-.05,z),v(x,y+2.25,z),.075,"#829093");
+        solid.add(box,v(x,y+2.0,z),v(.085,.84,.72),"#e6e9e3");
+        solid.add(box,v(x,y+2.0,z),v(.097,.75,.63),"#3571a4");
+        for (const face of [-1,1]) {
+          const stroke=(dy:number,dz:number,h:number,w:number)=>solid.add(box,v(x+face*.054,y+2+dy,z+dz*face),v(.018,h,w),"#fff5de");
+          stroke(0,-.12,.51,.069); stroke(.22,0,.065,.26); stroke(-.012,0,.059,.26); stroke(.104,.12,.23,.06);
+        }
+      }
+      else if (item.kind === "map") {
+        const {x,z}=item, y=heightAt(x,z);
+        for(const offset of [-.6,.6]) solid.rod(v(x,heightAt(x,z+offset)-.02,z+offset),v(x,y+2.03,z+offset),.089,iron);
+        solid.add(box,v(x,y+1.4,z),v(.113,1.33,1.41),iron);
+        solid.add(box,v(x,y+2.09,z),v(.23,.071,1.55),snow);
+        for (const face of [-1, 1]) {
+          const panel = CreatePlane("park map", {width: 1.26, height: 1.18}, scene);
+          panel.position.set(x - face * .067, y + 1.41, z);
+          panel.rotation.y = face * Math.PI / 2;
+          panel.material = guide;
+          panel.parent = root;
+          panel.isPickable = false;
+        }
+      } else drawParkDetail(item, solid, lit, root, postal);
+    }
+    const district=parkDistrict(cell);
+    if (district==="garden") festoon(items[0],items[1],solid,lit,Math.abs(cell.x+cell.z)%4);
+    cast(solid.build(root,"avenue fittings",paint));
+    if (district!=="woodland" || items.some(f=>f.kind==="reindeer" || f.kind==="hotdogTrailer")) lit.build(root,"lit lanterns and garland",glow);
+  };
+}
