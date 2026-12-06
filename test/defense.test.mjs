@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Defense, pursuitRadius } from "../src/defense.ts";
 import { zombieGun, zombieProfession, zombieVariation } from "../src/zombie-variation.ts";
 import { weapons } from "../src/weapons.ts";
+import { parkHalfSize } from "../src/park-perimeter.ts";
 import { randomGenerator } from "../src/world.ts";
 
 const standing = {move:{x:0,z:0},fire:false};
@@ -63,7 +64,7 @@ test("the horde follows Santa far beyond the starting clearing in all directions
       match.health = 100;
       match.step(1/60,{move,fire:false});
     }
-    assert.ok(match.player.x*move.x + match.player.z*move.z > 140);
+    assert.ok(match.player.x*move.x + match.player.z*move.z > parkHalfSize - 1);
     // Santa may cross this distance during the break between two waves.
     let metHorde = false;
     for (let frame=0; frame<60*45 && !metHorde; frame++) {

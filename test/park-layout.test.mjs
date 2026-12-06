@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { avenueBend, blocksPassage, crossOffset, parkFixtures, parkTree, pathEdge, plazaCenter, plazaRadius, plazaSpacing } from "../src/park-layout.ts";
+import { outerParkCell } from "../src/park-perimeter.ts";
 import { chunkSize, WinterWorld } from "../src/world.ts";
 
 test("park paths continue across all cell boundaries and stay clear of furniture and trunks", () => {
   const park = new WinterWorld(parkTree);
-  for (const cell of [{x:0,z:0},{x:-4,z:2},{x:7,z:-4}]) {
+  for (const cell of [{x:0,z:0},{x:-4,z:2},{x:3,z:-2}]) {
     const fixtures = parkFixtures(cell);
-    for (let i=-12;i<=12;i+=.25) {
+    for (let i=-chunkSize/2;i<=chunkSize/2;i+=.25) {
       const z=cell.z*chunkSize+i;
       const avenue={x:cell.x*chunkSize+avenueBend(z),z};
       const crossing={x:cell.x*chunkSize+i,z:cell.z*chunkSize+crossOffset};
@@ -22,8 +23,8 @@ test("park paths continue across all cell boundaries and stay clear of furniture
 });
 
 test("a straight avenue reaches one square per five crossings in both directions", () => {
-  for (let lane = -6; lane <= 6; lane++) {
-    for (let start = -7; start <= 5; start++) {
+  for (let lane = -outerParkCell; lane <= outerParkCell; lane++) {
+    for (let start = -outerParkCell; start + plazaSpacing - 1 <= outerParkCell; start++) {
       const strip = Array.from({length: plazaSpacing}, (_, i) => start + i);
       assert.equal(strip.filter(x => plazaCenter({x, z: lane})).length, 1);
       assert.equal(strip.filter(z => plazaCenter({x: lane, z})).length, 1);
@@ -49,7 +50,7 @@ test("square approaches connect with a clear loop around a solid central tree", 
       for (const r of [2.4, 4.5, 5.6]) clear(center.x + r * Math.cos(a), center.z + r * Math.sin(a));
     }
     for (const sign of [-1, 1]) {
-      for (let d = 3; d <= 12; d += .25) {
+      for (let d = 3; d <= chunkSize/2; d += .25) {
         clear(center.x + sign * d, cell.z * chunkSize + crossOffset);
         const z = center.z + sign * d;
         clear(center.x + avenueBend(z), z);

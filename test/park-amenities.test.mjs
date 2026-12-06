@@ -13,7 +13,7 @@ test("park amenities leave alleys and Christmas squares open", () => {
     kinds.add(site.kind);
     assert.equal(plazaCenter(cell), undefined);
     const fixtures = parkFixtures(cell);
-    for (let offset = -12; offset < 12; offset += .5) {
+    for (let offset = -chunkSize/2; offset < chunkSize/2; offset += .5) {
       const row = z * chunkSize + offset;
       const avenue = {x: x * chunkSize + avenueBend(row), z: row};
       const crossing = {x: x * chunkSize + offset, z: z * chunkSize + crossOffset};

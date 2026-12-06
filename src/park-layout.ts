@@ -1,5 +1,5 @@
 import { carModel, type CarModel } from "./car-models.ts";
-import { outsidePark } from "./park-perimeter.ts";
+import { outerParkCell, outsidePark } from "./park-perimeter.ts";
 import { randomGenerator, makeChunk, chunkAt, chunkSeed, chunkSize, heightAt as interpolateHeight, terrainVertexHeight as forestVertex, type ChunkCoordinate, type Point, type Tree } from "./world.ts";
 
 // The park has gently graded ground. Use the same triangle interpolation for
@@ -338,10 +338,9 @@ export function blocksPassage(p: Point, item: ParkFixture) {
 
 // Each group gets an equal chance, independent of how often its terrain occurs.
 function buildStartGroups() {
-  const startSearchRadius = 6;
   const paths: Point[] = [], lots: Point[] = [], rinks: Point[] = [], clearings: Point[] = [];
-  for (let row = -startSearchRadius; row <= startSearchRadius; row++) {
-    for (let col = -startSearchRadius; col <= startSearchRadius; col++) {
+  for (let row = -outerParkCell; row <= outerParkCell; row++) {
+    for (let col = -outerParkCell; col <= outerParkCell; col++) {
       const cell = {x:col, z:row}, x = col*chunkSize, z = row*chunkSize;
       const district = parkDistrict(cell), fixtures = parkFixtures(cell);
       function add(group: Point[], point: Point) {

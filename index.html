@@ -2,8 +2,31 @@
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#19382e"><link rel="icon" href="data:,"><title>Santa vs Zombie</title>
+<style>
+body { margin: 0; background: #f3e7c9; }
+[hidden] { display: none !important; }
+#startup {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  color: #19382e;
+  text-align: center;
+  font: 16px/1.5 Georgia, serif;
+}
+#startup a { color: #893025; }
+.startup-title { font-size: clamp(24px, 7vw, 40px); }
+</style>
+<noscript><style>#startup-status { display: none; }</style></noscript>
 </head><body>
-<main data-mode="ready">
+<div id="startup">
+  <strong class="startup-title">SANTA VS ZOMBIE</strong>
+  <div id="startup-status" role="status" data-en="Loading game…">Загрузка игры…</div>
+  <a id="startup-retry" href="" data-en="Reload page" hidden>Обновить страницу</a>
+  <noscript>Для запуска игры включи JavaScript. / Enable JavaScript to play.</noscript>
+</div>
+<main data-mode="ready" hidden>
 <canvas id="island" aria-label="Вечерний городской парк с Сантой и зомби" data-en-aria-label="Santa and zombies in the city park at dusk"></canvas>
 <canvas id="flurries" aria-hidden="true"></canvas><div class="edges"></div>
 <div id="reticle" aria-hidden="true" hidden><span id="hit-marker"></span></div>
@@ -50,4 +73,4 @@
 <button id="park-interact" hidden><kbd>E</kbd><span></span></button>
 <div class="touch"><div id="joystick" aria-label="Движение" data-en-aria-label="Move"><i id="stick"></i></div><button id="fire" data-en="Fire">Огонь</button></div>
 <footer><span class="desktop-help"><kbd>WASD</kbd><span data-en=" Move · Mouse to aim · "> Бег Мышь — прицел </span><kbd data-en="LMB">ЛКМ</kbd><span data-en=" Fire · "> Огонь </span><kbd>R</kbd><span data-en=" Reload · "> Перезарядка </span><kbd>Q</kbd><span data-en=" Switch weapon"> Смена оружия</span></span><span class="touch-help" data-en="Move with the joystick · Tap the field to aim · Tap Fire to shoot">Джойстик — бег · Касание поля — прицел · «Огонь» — стрельба</span></footer>
-</main><script type="module" src="/src/localize-page.ts"></script><script type="module" src="/src/main.ts"></script></body></html>
+</main><script type="module" src="/src/boot.ts"></script></body></html>

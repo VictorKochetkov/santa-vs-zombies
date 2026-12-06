@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Defense} from "../src/defense.ts";
 import {chunkSize} from "../src/world.ts";
-import {parkDistrict,parkFixtures,parkSite,pathEdge,plazaCenter,woodedCell} from "../src/park-layout.ts";
+import {parkDistrict,parkFixtures,parkSite,santaStart,pathEdge,plazaCenter,woodedCell} from "../src/park-layout.ts";
 import {outerParkCell,parkHalfSize,fenceEdges,insideFence} from "../src/park-perimeter.ts";
 
 test("the fence makes a single closed loop, bordering forest on every side",()=>{
@@ -39,4 +39,31 @@ test("Santa, supplies and the horde stay inside when running into a corner",()=>
     for(const p of [...game.zombies,game.weaponDrop,game.ammoCrate].filter(Boolean)) assert.ok(insideFence(p));
   }
   assert.ok(game.player.x>parkHalfSize-.5 && game.player.z>parkHalfSize-.5);
+});
+
+test("the compact park contains every destination and both woodland trailers",()=>{
+  const destinations = new Set();
+  let trailers = 0;
+  for(let x=-outerParkCell;x<=outerParkCell;x++) for(let z=-outerParkCell;z<=outerParkCell;z++){
+    const cell={x,z};
+    destinations.add(parkDistrict(cell));
+    if(plazaCenter(cell)) destinations.add("plaza");
+    const site=parkSite(cell);
+    if(site) destinations.add(site.kind);
+    for(const f of parkFixtures(cell)){
+      if(f.kind==="carousel") destinations.add(f.kind);
+      if(f.kind==="hotdogTrailer") trailers++;
+    }
+  }
+  assert.deepEqual(destinations,new Set(["garden","lot","woodland","plaza","kiosk","parking","rink","roundRink","carousel"]));
+  assert.equal(trailers,2);
+});
+
+test("Santa can start inside the perimeter even at the ends of each spawn list",()=>{
+  for(const group of [.01,.26,.51,.76]){
+    for(const index of [0,.999999]){
+      const rolls=[group,index];
+      assert.ok(insideFence(santaStart(undefined,()=>rolls.shift())));
+    }
+  }
 });

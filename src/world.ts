@@ -22,7 +22,7 @@ export const cameraAngle = -Math.PI / 4;
 export const forward = { x: Math.sin(cameraAngle), z: Math.cos(cameraAngle) };
 export const right = { x: forward.z, z: -forward.x };
 export const windFrom = { x: -Math.SQRT1_2, z: Math.SQRT1_2 };
-export const chunkSize = 24;
+export const chunkSize = 22;
 export const worldGeneration = 1;
 export const spawn: Point = { x: 0, z: 0 };
 
@@ -196,16 +196,21 @@ export function makeChunk(coordinate: ChunkCoordinate, wooded = false): WorldChu
     add(forageKind(forage[Math.floor(random() * forage.length)], point), point);
   }
 
-  const spacing = 3;
-  for (let z = 0; z < chunkSize; z += spacing) {
-    for (let x = 0; x < chunkSize; x += spacing) {
-      const point = { x: origin.x + x + 0.95 + random() * 1.1, z: origin.z + z + 0.95 + random() * 1.1 };
+  const treeSlots = 8;
+  const spacing = chunkSize / treeSlots;
+  for (let row = 0; row < treeSlots; row++) {
+    for (let col = 0; col < treeSlots; col++) {
+      const point = {
+        x: origin.x + (col + .32 + random() * .36) * spacing,
+        z: origin.z + (row + .32 + random() * .36) * spacing,
+      };
       const cover = forestCover(point.x, point.z);
       const density = Math.max(0.022, Math.min(0.92, (cover + 0.22) * 0.63));
       if (random() > (wooded ? Math.max(.80,density) : density) || (!wooded && startClearing(point))) continue;
       if (resources.some(resource => distanceSquared(point, resource) < 2)) continue;
       if (startingResources.some(([, resource]) => distanceSquared(point, resource) < 2)) continue;
-      trees.push({ id: `${key}:tree:${x}:${z}`, ...point, size: 0.66 + random() * 0.78,
+      // Tree IDs retain the original three-metre grid coordinates.
+      trees.push({ id: `${key}:tree:${col * 3}:${row * 3}`, ...point, size: 0.66 + random() * 0.78,
         angle: random() * Math.PI * 2, type: chooseTree(point, cover, random()) });
     }
   }

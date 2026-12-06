@@ -55,8 +55,7 @@ function clock(seconds: number) {
 }
 
 function start() {
-  const engine = new Engine(canvas,true,{stencil:true});
-  engine.setHardwareScalingLevel(1/Math.min(devicePixelRatio,1.4));
+  const engine = new Engine(canvas,true,{stencil:true, adaptToDeviceRatio:true});
   const scene = new Scene(engine);
   scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true;
   scene.clearColor = new Color4(.32,.39,.53,1);
@@ -463,7 +462,7 @@ function start() {
     engine.resize();
     aspect = engine.getRenderWidth()/Math.max(1,engine.getRenderHeight());
   }
-  resize(); window.addEventListener("resize",resize);
+  window.addEventListener("resize",resize);
   function frame(dt: number) {
     const intro = game.phase === "ready";
     const half = intro ? Math.max(2.15,2.7/aspect) : cameraFrame(aspect).halfHeight * .95;
@@ -571,7 +570,14 @@ function start() {
     document.querySelector<HTMLElement>(".damage")!.style.opacity = String(Math.max(0,game.hurt-.48)*1.6);
   }
   frame(0);
-  scene.executeWhenReady(()=>{ ready = true; action.disabled = false; screen(); });
+  scene.executeWhenReady(() => {
+    ready = true;
+    action.disabled = false;
+    screen();
+    el("startup").hidden = true;
+    main.hidden = false;
+    resize();
+  });
   engine.runRenderLoop(()=>{
     const dt = Math.min(engine.getDeltaTime()/1000,.12);
     if (!paused && !document.hidden) time += dt;
@@ -784,8 +790,4 @@ function start() {
   });
 }
 
-try { start(); } catch (error) {
-  el("action-text").textContent = tr("3D-графика недоступна", "3D graphics unavailable");
-  el("description").textContent = tr("Для запуска игры включи WebGL в браузере.", "Enable WebGL in your browser to play.");
-  console.error(error);
-}
+start();
