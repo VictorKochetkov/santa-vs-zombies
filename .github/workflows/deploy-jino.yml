@@ -1,0 +1,75 @@
+name: Deploy web game to Jino
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: jino-production
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JINO_SFTP_HOST: ${{ vars.JINO_SFTP_HOST }}
+      JINO_SITE_URL: ${{ vars.JINO_SITE_URL }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Check types and build the web game
+        run: npm run build
+
+      - name: Install SFTP client
+        run: sudo apt-get update && sudo apt-get install --yes lftp
+
+      - name: Deploy to Jino
+        env:
+          JINO_SFTP_USERNAME: ${{ secrets.JINO_SFTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.JINO_SFTP_PASSWORD }}
+          JINO_SFTP_PORT: ${{ secrets.JINO_SFTP_PORT }}
+        run: |
+          : "${JINO_SFTP_HOST:?Set JINO_SFTP_HOST in Actions variables}"
+          : "${JINO_SITE_URL:?Set JINO_SITE_URL in Actions variables}"
+          : "${JINO_SFTP_USERNAME:?Set JINO_SFTP_USERNAME in Actions secrets}"
+          : "${LFTP_PASSWORD:?Set JINO_SFTP_PASSWORD in Actions secrets}"
+          : "${JINO_SFTP_PORT:?Set JINO_SFTP_PORT in Actions secrets}"
+          lftp <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 3
+          set net:timeout 20
+          set sftp:auto-confirm yes
+          set xfer:use-temp-file yes
+          set xfer:temp-file-name .*.uploading
+          set mirror:overwrite yes
+          open --user "$JINO_SFTP_USERNAME" --env-password "sftp://$JINO_SFTP_HOST:$JINO_SFTP_PORT"
+          cls -d .
+          mirror --reverse --verbose --parallel=4 --exclude '^index[.]html$' dist/ ./
+          put dist/index.html -o index.html
+          bye
+          LFTP
+
+      - name: Verify published files
+        run: node scripts/verify-deployment.mjs "$JINO_SITE_URL"
