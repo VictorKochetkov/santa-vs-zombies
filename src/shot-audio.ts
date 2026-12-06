@@ -4,11 +4,11 @@ import { pumpTiming, type WeaponId } from "./weapons.ts";
 const reports = {
   minigun: { seed: 9523, length: .115, cutoff: 3600, attack: .87, crackDecay: 180,
     mid: .89, midDecay: 61, bass: .72, pitch: 148, bassDecay: 56, tickAt: .018, tick: .35, level: .59 },
-  shotgun: { seed: 3401, length: .62, cutoff: 3600, attack: 1.4, crackDecay: 82,
-    mid: 1.26, midDecay: 23, bass: 1.05, pitch: 106, bassDecay: 21, tickAt: .038, tick: .5, level: .975 },
-  // A bright snap and a light, separate tick.
-  pistol: { seed: 701, length: .15, cutoff: 4800, attack: 1.15, crackDecay: 170,
-    mid: .32, midDecay: 58, bass: .19, pitch: 245, bassDecay: 75, tickAt: .029, tick: .44, level: .52 },
+  shotgun: { seed: 3401, length: .62, cutoff: 5400, attack: 1.58, crackDecay: 96,
+    mid: 1.75, midDecay: 17, bass: .94, pitch: 112, bassDecay: 23, tickAt: .038, tick: .5, level: .975 },
+  // Dry, close report with a low punch and a distinct slide return.
+  pistol: { seed: 2711, length: .17, cutoff: 6700, attack: 1.65, crackDecay: 285,
+    mid: 1.45, midDecay: 64, bass: .76, pitch: 146, bassDecay: 52, tickAt: .046, tick: .60, level: .77 },
   // A broad crack with a lower, longer rumble.
   ak: { seed: 1301, length: .31, cutoff: 3200, attack: .93, crackDecay: 100,
     mid: .94, midDecay: 26, bass: .7, pitch: 133, bassDecay: 30, tickAt: .048, tick: .28, level: .66 },
@@ -66,6 +66,21 @@ function makeReport(audio: AudioContext, weapon: WeaponId) {
     const tick = t < p.tickAt ? 0 : (edge - low) * p.tick * Math.exp(-(t - p.tickAt) * 195);
     samples[i] = (crack + body + thump + tick) * Math.min(1, i / (.0006 * rate), (samples.length - 1 - i) / (.006 * rate));
     peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  if (weapon === "pistol" || weapon === "shotgun") {
+    // Short, dark reflections give the blast depth while leaving the action audible.
+    const broad = weapon === "shotgun";
+    const first = Math.round(rate * (broad ? .028 : .017));
+    const second = Math.round(rate * (broad ? .069 : .041));
+    const damping = filter(broad ? 1550 : 2250);
+    const dry = samples.slice();
+    let reflection = 0;
+    for (let i = first; i < samples.length; i++) {
+      const delayed = dry[i-first] + (i >= second ? .52 * dry[i-second] : 0);
+      reflection += damping * (delayed - reflection);
+      samples[i] += reflection * (broad ? .54 : .12);
+      peak = Math.max(peak, Math.abs(samples[i]));
+    }
   }
   const gain = p.level / peak;
   // Lift the report by 4 dB and soften only the loudest transients.

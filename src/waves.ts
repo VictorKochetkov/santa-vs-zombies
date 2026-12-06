@@ -32,7 +32,7 @@ const mainFormations: { name: string; kinds: ZombieKind[]; spacing: number; bear
   { name: tr("Тяжёлая группа", "Heavy squad"), kinds: ["brute", "walker", "brute", "walker"], spacing: .64, bearing: .18 },
   { name: tr("Фланговая атака", "Flanking attack"), kinds: ["walker", "brute", "runner", "walker"], spacing: .36, bearing: 1.15 },
 ];
-const opening = { name: tr("Разведка", "Scouts"), kinds: ["walker", "brute"] as ZombieKind[], spacing: .32, bearing: .42 };
+const opening = { name: tr("Разведка", "Scouts"), kinds: ["walker"] as ZombieKind[], spacing: .32, bearing: .42 };
 
 export function waveFormation(wave: number) {
   return wave <= 1 ? opening : mainFormations[(wave - 2) % mainFormations.length];
