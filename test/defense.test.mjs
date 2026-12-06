@@ -16,7 +16,7 @@ test("the next attack counts down and starts while the previous wave is still al
   const match = game();
   const shown = [];
   for (let frame=0; frame<60*30 && !match.zombies.some(z=>z.waveMember===2); frame++) {
-    match.health = 100;
+    match.health = 96;
     match.step(1/60,standing);
     if (match.wave===1 && match.breakSeconds!==undefined) {
       assert.equal(match.zombies.filter(z=>z.waveMember===1).length,4);
@@ -61,14 +61,14 @@ test("the horde follows Santa far beyond the starting clearing in all directions
   for (const move of [{x:1,z:0},{x:-1,z:0},{x:0,z:1},{x:0,z:-1}]) {
     const match = game();
     for(let i=0;i<2400;i++) {
-      match.health = 100;
+      match.health = 96;
       match.step(1/60,{move,fire:false});
     }
     assert.ok(match.player.x*move.x + match.player.z*move.z > parkHalfSize - 1);
     // Santa may cross this distance during the break between two waves.
     let metHorde = false;
     for (let frame=0; frame<60*45 && !metHorde; frame++) {
-      match.health = 100;
+      match.health = 96;
       match.step(1/60,{move,fire:false});
       metHorde = match.zombies.some(z=>z.waveMember && Math.hypot(z.x-match.player.x,z.z-match.player.z)<14);
     }
@@ -100,7 +100,7 @@ test("the first wave teaches all three silhouettes with distinct speeds and hit 
   const match = game();
   const byId = new Map();
   for (let frame=0; frame<2400 && match.wave===1; frame++) {
-    match.health = 100;
+    match.health = 96;
     match.step(1/60, standing);
     for (const z of match.zombies) if (z.restingGroup === undefined) byId.set(z.id, z);
   }
@@ -293,7 +293,7 @@ test("field weapons equip on contact and keep their own magazines when cycled", 
   match.cycleWeapon();
   assert.equal(match.ammo,14);
   assert.equal(match.spareMagazines,3);
-  for (let i=0;i<850;i++) { match.health=100; match.step(1/60,standing); }
+  for (let i=0;i<850;i++) { match.health=96; match.step(1/60,standing); }
   assert.equal(match.weaponDrop.weapon,"mp5");
   Object.assign(match.player, { x:match.weaponDrop.x, z:match.weaponDrop.z });
   match.step(1/60,standing);
@@ -322,6 +322,7 @@ test("profession-specific drops can be collected once", async () => {
     for (const kind of ["runner", "walker", "brute"]) {
       const match = game();
       const profession = zombieProfession(kind, zombieVariation(id, match.crowdSeed));
+      match.health = 33;
       const target = { id, kind, x:0, z:3, health:1, speed:0, facing:0, flash:0 };
       match.zombies = [target];
       match.step(.15, {...standing, aim:0, fire:true});
@@ -330,11 +331,12 @@ test("profession-specific drops can be collected once", async () => {
       if (profession === "doctor") doctorDrops.add(!!kit);
       else assert.equal(kit, undefined);
       if (kit) {
+        match.health = 96;
         Object.assign(match.player, kit);
         match.step(.01, standing);
         assert.ok(match.droppedMedkits.has(kit));
         match.health = id % 2 ? 31 : 90;
-        const expected = Math.min(100, match.health + 28);
+        const expected = Math.min(96, match.health + 28);
         match.step(.01, standing);
         match.step(.01, standing);
         assert.equal(match.health, expected);
@@ -520,9 +522,19 @@ test("armed zombies telegraph infrequent shots that can miss or hit cover", () =
     }
     return match.health;
   }
-  assert.equal(simulate("police","pistol",.5,false),76);
-  assert.equal(simulate("soldier","ak",.98,false),100);
-  assert.equal(simulate("soldier","ak",.22,false,2),100);
-  assert.equal(simulate("soldier","ak",.08,false,3),100);
-  assert.equal(simulate("soldier","pistol",.5,true),100);
+  assert.equal(simulate("police","pistol",.5,false),72);
+  assert.equal(simulate("soldier","ak",.98,false),96);
+  assert.equal(simulate("soldier","ak",.22,false,2),96);
+  assert.equal(simulate("soldier","ak",.08,false,3),96);
+  assert.equal(simulate("soldier","pistol",.5,true),96);
+});
+
+test("Santa keeps his running speed after sustained movement", () => {
+  const match = new Defense(()=>true,()=>.5,()=>false);
+  match.start();
+  const run = {move:{x:1,z:0},fire:false};
+  for(let i=0;i<60;i++) match.step(1/60,run);
+  const start = match.player.x;
+  for(let i=0;i<60*15;i++) match.step(1/60,run);
+  assert.ok(Math.abs(match.player.x-start-15*3.65)<.01);
 });

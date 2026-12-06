@@ -10,6 +10,7 @@ import { zombieGun, zombieProfession, zombieVariation } from "./zombie-variation
 import { chunkAt, chunkSeed, distanceSquared, randomGenerator, type Point } from "./world.ts";
 
 export const pursuitRadius = 42;
+export const santaMaxHealth = 96;
 const playerSpeed = 3.65;
 import { retreatFraction, shoveDuration, shoveRelease } from "./shove.ts";
 const shoveCooldown = 1.65;
@@ -49,7 +50,7 @@ export class Defense {
   get pendingArrivals() { return this.waves.pending; }
   get wave() { return this.waves.number; }
   kills = 0;
-  health = 100;
+  health = santaMaxHealth;
   weapon: WeaponId = "pistol";
   private stocks = new Map<WeaponId, MagazineStock>([["pistol", { loaded: weapons.pistol.capacity, reserveRounds: 3 * weapons.pistol.capacity }]]);
   get hasMultipleWeapons() { return this.stocks.size > 1; }
@@ -237,8 +238,8 @@ export class Defense {
   private updateSupply() {
     for (const kit of this.droppedMedkits) {
       const distance = distanceSquared(this.player, kit);
-      if (distance < .95 && this.health < 100) {
-        this.health = Math.min(100, this.health + 28);
+      if (distance < .95 && this.health < santaMaxHealth) {
+        this.health = Math.min(santaMaxHealth, this.health + 28);
         this.droppedMedkits.delete(kit);
       } else if (this.abandoned(kit,pursuitRadius)) {
         this.droppedMedkits.delete(kit);
@@ -556,8 +557,11 @@ export class Defense {
         let drops: Set<Point> | undefined;
         if (profession === "doctor") drops = this.droppedMedkits;
         const ammoType = zombieGun(profession || undefined,victim.id,this.crowdSeed);
-        const needsHealing = profession === "doctor" && (this.team ?? [this]).some(hero => hero.health > 0 && hero.health <= 35);
-        const dropChance = profession === "doctor" ? (needsHealing ? .65 : .30) : .4;
+        let dropChance = .4;
+        if (profession === "doctor") {
+          const injured = (this.team ?? [this]).filter(hero => hero.health > 0 && hero.health <= santaMaxHealth - 20);
+          dropChance = this.droppedMedkits.size >= injured.length ? 0 : injured.some(hero => hero.health <= 35) ? .45 : .18;
+        }
         if ((ammoType || drops) && chunkSeed(victim.id, this.crowdSeed, 4861) < dropChance * 2 ** 32) {
           const beside = { x: victim.x + .65 * Math.cos(victim.facing), z: victim.z - .65 * Math.sin(victim.facing) };
           const point = this.walkable(beside) ? beside : { x: victim.x, z: victim.z };

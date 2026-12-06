@@ -25,16 +25,16 @@ for (const style of Object.keys(attacks)) {
     assert.equal(zombie.attack.style,style);
     const timing = attacks[style];
     tickHorde(game,timing.windup);
-    assert.equal(game.health,100);
+    assert.equal(game.health,96);
     assert.equal(strikePose(zombie.attack).windup,1);
     tickHorde(game,timing.impact-timing.windup-.001);
-    assert.equal(game.health,100);
+    assert.equal(game.health,96);
     tickHorde(game,.00101);
-    assert.equal(game.health,84);
+    assert.equal(game.health,80);
     assert.ok(strikePose(zombie.attack).strike>.999);
     game.hurt=0;
     tickHorde(game,timing.repeat);
-    assert.equal(game.health,84);
+    assert.equal(game.health,80);
     assert.equal(zombie.attack,undefined);
     tickHorde(game,1/60);
     assert.equal(zombie.attack.age,0);
@@ -46,7 +46,7 @@ test("leaving reach or circling behind the committed swing avoids damage", () =>
     const {game,zombie} = encounter("walker");
     game.player.z=z;
     for(let i=0;i<35;i++) tickHorde(game,1/60);
-    assert.equal(game.health,100);
+    assert.equal(game.health,96);
     assert.ok(zombie.attack.age>attacks.walker.impact);
   }
 });

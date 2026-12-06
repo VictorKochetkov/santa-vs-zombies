@@ -86,9 +86,9 @@ export class Waves {
     }
     if (counts.flank) {
       this.packs.push({ kinds: ["walker", "runner", "walker"], count: counts.flank, delay: .65, spacing: .37,
-        spread: 2.3, bearing: flank * (1.05 + random() * .55), pace: 1.05 });
+        spread: 2.3, bearing: flank * (1.8 + random() * .55), pace: 1.05 });
     }
-    this.packs.push({ kinds: ["walker"], count: counts.stragglers, delay: 1.7, spacing: .92, spread: 1.8, bearing: -.2 * flank, pace: .83 });
+    this.packs.push({ kinds: ["walker"], count: counts.stragglers, delay: 1.7, spacing: .92, spread: 1.8, bearing: -2.7 * flank, pace: .83 });
     this.packs = this.packs.filter(pack => pack.count > 0);
     this.rest = 6 + random() * 2.5 - Math.min(2, (this.number - 1) * .15);
     this.pending = this.packs.reduce((total, pack) => total + pack.count, 0);
@@ -120,12 +120,12 @@ export class Waves {
       // entrance for the remaining arrivals. Zombies already in the world keep pursuing.
       const distance = this.entrance ? distanceSquared(this.entrance, player) : Infinity;
       if (distance < 12 ** 2 || distance > 30 ** 2) this.entrance = undefined;
-      let direction = this.heading + pack.bearing;
-      if (Math.hypot(move.x, move.z) > .3) {
-        const travel = Math.atan2(move.x, move.z);
-        const turn = Math.atan2(Math.sin(direction - travel), Math.cos(direction - travel));
-        direction = travel + Math.max(-1.35, Math.min(1.35, turn));
-      }
+      const member = pack.count - this.remaining;
+      const split = this.number >= 4 && pack.count >= 6;
+      if (split && member % 3 === 0) this.entrance = undefined;
+      const heading = Math.hypot(move.x, move.z) > .3 ? Math.atan2(move.x, move.z) : this.heading;
+      const bearing = split && Math.floor(member / 3) % 2 === 1 ? pack.bearing + Math.PI : pack.bearing;
+      const direction = heading + bearing;
       for (let attempt = 0; attempt < 18; attempt++) {
         const sector = direction + (this.random() - .5) * (attempt < 9 ? .48 : Math.PI * 2);
         const radius = 15 + this.random() * 4 + Math.floor(attempt / 3) * 2;
@@ -133,7 +133,6 @@ export class Waves {
         const point = { x: center.x + (this.random() - .5) * pack.spread, z: center.z + (this.random() - .5) * pack.spread };
         if (distanceSquared(point, player) >= 12 ** 2 && canEnter(point)) {
           this.entrance = center;
-          const member = pack.count - this.remaining;
           const kind = pack.kinds[member % pack.kinds.length];
           arrival = { ...point, kind, ride: pack.rides?.[member], pace: pack.pace * (.88 + this.random() * .24) };
           break;

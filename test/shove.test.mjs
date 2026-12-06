@@ -25,7 +25,7 @@ test("Santa pushes the closest attacker even from behind and needs time before a
   assert.equal(close.attack,undefined);
   assert.equal(other.push,undefined);
   assert.equal(close.health,3);
-  assert.equal(game.health,100);
+  assert.equal(game.health,96);
   for(let i=0;i<70;i++) game.step(1/60,idle);
   assert.ok(Math.abs(close.z + 1.12) < .001);
   assert.equal(other.x,.8);

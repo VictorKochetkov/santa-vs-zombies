@@ -36,7 +36,7 @@ function chase(dodge) {
     }
     const x=dodge && dodging && game.player.x<2.1 ? 1 : 0;
     game.step(1/60,{move:{x,z:0},fire:false});
-    if(game.health<100 && firstHit===undefined) firstHit=i/60;
+    if(game.health<96 && firstHit===undefined) firstHit=i/60;
     farthest=Math.max(farthest,bike.z);
     if(farthest>2 && bike.z<1 && Math.cos(bike.facing)<-.4) regained=true;
   }
@@ -69,6 +69,6 @@ test("a resident skater accelerates past a dodging Santa on round ice", () => {
     const skaters = game.zombies.filter(z=>z.ride==="skater");
     assert.equal(skaters.length,1);
     assert.ok(skaters[0].z < rink.z-1);
-    assert.equal(game.health,dodge ? 100 : 84);
+    assert.equal(game.health,dodge ? 96 : 80);
   }
 });

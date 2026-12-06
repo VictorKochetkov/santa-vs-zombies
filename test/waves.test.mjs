@@ -56,3 +56,18 @@ test("a full crowd holds its next arrival until a place opens", () => {
   for (let i=0; i<30; i++) if (waves.next(1/60, origin, origin, true, () => true)) arrivals++;
   assert.equal(arrivals, 1);
 });
+
+test("later waves reach both sides of a retreating Santa", () => {
+  const waves = new Waves(randomGenerator(41));
+  const move = {x:0,z:1};
+  waves.begin(move);
+  let front=false, rear=false;
+  while (waves.number<=8) {
+    const number=waves.number;
+    const entry=waves.next(.1,origin,move,true,()=>true);
+    if(number!==8 || !entry) continue;
+    if(entry.z>9) front=true;
+    if(entry.z < -9) rear=true;
+  }
+  assert.ok(front && rear);
+});
