@@ -38,6 +38,7 @@ body { margin: 0; background: #f3e7c9; }
 <div class="damage"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
+      <symbol id="icon-minigun" viewBox="0 0 56 26"><path d="M4 8h19v12H12l-2 5H5l2-8H4z M24 7h27v3H24z M24 12h27v3H24z M24 17h27v3H24z M42 6h4v15h-4z"/></symbol>
       <symbol id="icon-pistol" viewBox="0 0 56 26"><path fill-rule="evenodd" d="M14 4h32v7h-5v2H29l-2 4h-7l-2 7-9-2 5-14z M21 12l-1 3h5l2-3z"/></symbol>
       <symbol id="icon-ak" viewBox="0 0 56 26"><path fill-rule="evenodd" d="M2 12l11-3 6-2h10l2-2 2 2h9l1-3h2v4h9v3H39l-6 2c1 4 3 6 6 8l-4 3c-4-3-7-7-8-11h-4l-2 7-5-2 2-6h-5L3 18z"/></symbol>
       <symbol id="icon-mp5" viewBox="0 0 56 26"><path fill-rule="evenodd" d="M2 8h3v2h9l3-4h27v2h8v3h-8v2H33l2 9-5 2-4-10h-4l-3 7-5-2 2-6H5v4H2z M35 8v2h2V8z M39 8v2h2V8z"/></symbol>
@@ -71,6 +72,6 @@ body { margin: 0; background: #f3e7c9; }
   <progress id="hp" value="96" max="96" aria-label="Здоровье" data-en-aria-label="Health"></progress>
 </section>
 <button id="park-interact" hidden><kbd>E</kbd><span></span></button>
-<div class="touch"><div id="joystick" aria-label="Движение" data-en-aria-label="Move"><i id="stick"></i></div><button id="fire" data-en="Fire">Огонь</button></div>
+<div class="touch"><div id="joystick" aria-label="Движение" data-en-aria-label="Move"><i id="stick"></i></div><button id="cycle-weapon" data-en="Switch weapon">Смена оружия</button><button id="fire" data-en="Fire">Огонь</button></div>
 <footer><span class="desktop-help"><kbd>WASD</kbd><span data-en=" Move · Mouse to aim · "> Бег Мышь — прицел </span><kbd data-en="LMB">ЛКМ</kbd><span data-en=" Fire · "> Огонь </span><kbd>R</kbd><span data-en=" Reload · "> Перезарядка </span><kbd>Q</kbd><span data-en=" Switch weapon"> Смена оружия</span></span><span class="touch-help" data-en="Move with the joystick · Tap the field to aim · Tap Fire to shoot">Джойстик — бег · Касание поля — прицел · «Огонь» — стрельба</span></footer>
 </main><script type="module" src="/src/boot.ts"></script></body></html>

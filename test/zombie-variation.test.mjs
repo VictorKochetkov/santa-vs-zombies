@@ -31,10 +31,11 @@ test("all costume choices recur for each uniformed zombie kind in actual wave or
     if (look.uniform && arrival.kind in seen) {
       assert.ok(look.uniformRoll >= 0 && look.uniformRoll < 1);
       const role = zombieProfession(arrival.kind,look,waves.number);
-      if (role === "bearMascot") assert.ok(waves.number >= 6);
-      if (role === "welder") assert.ok(waves.number >= 8);
-      if (role === "swat") assert.ok(waves.number >= 9);
-      seen[arrival.kind].add(role);
+      if (role === "bearMascot") assert.ok(waves.number >= 12);
+      if (role === "welder") assert.ok(waves.number >= 14);
+      if (role === "swat") assert.ok(waves.number >= 13);
+      if (role === "firefighter" || role === "hockeyPlayer") assert.ok(waves.number >= 7);
+      if (role) seen[arrival.kind].add(role);
     }
   }
   assert.deepEqual(seen.runner, new Set(["chef","soldier"]));
@@ -44,8 +45,15 @@ test("all costume choices recur for each uniformed zombie kind in actual wave or
 
 test("costume unlocks take effect on their first eligible wave", () => {
   const look = {...zombieVariation(1,10), uniform:true, uniformRoll:.99};
-  for (const [kind,wave,role] of [["brute",6,"bearMascot"],["walker",8,"welder"],["brute",9,"swat"]]) {
+  for (const [kind,wave,role] of [["brute",7,"hockeyPlayer"],["brute",12,"bearMascot"],["brute",13,"swat"],["walker",14,"welder"]]) {
     assert.notEqual(zombieProfession(kind,look,wave-1),role);
     assert.equal(zombieProfession(kind,look,wave),role);
   }
+});
+
+
+test("firefighters unlock alongside hockey players on wave seven", () => {
+  const look = {...zombieVariation(1,10), uniform:true, uniformRoll:0};
+  for(let wave=1;wave<7;wave++) assert.equal(zombieProfession("brute",look,wave),undefined);
+  assert.equal(zombieProfession("brute",look,7),"firefighter");
 });

@@ -34,13 +34,14 @@ function intersectsBox(from:Position,to:Position,center:Position,width:number,he
   return true;
 }
 
-const destructible=(item:ParkFixture)=>["snowman","bench","parkingSign","lamp"].includes(item.kind);
+const destructible=(item:ParkFixture)=>["snowman","bench","parkingSign","postbox","lamp"].includes(item.kind);
 export function hitsFixture(from:Position,to:Position,item:ParkFixture) {
   if(item.kind==="snowman")return hitsSnowman(from,to,item);
   if(item.kind==="lamp")return paneDistance(item,from,{x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},1)!==undefined;
   const ground=heightAt(item.x,item.z);
   const box=(d:number,h:number,l:number,w:number,t:number,length:number)=>
     intersectsBox(from,to,{x:item.x+d*item.side,y:ground+h,z:item.z+l},w,t,length);
+  if(item.kind==="postbox")return box(0,.14,0,.65,.30,.87) || box(0,.92,0,.53,1.42,.77) || box(0,1.645,0,.70,.18,.92);
   if(item.kind==="parkingSign")return box(0,2,0,.12,.84,.72) || box(0,1.10,0,.075,2.30,.075);
   if(item.kind!=="bench")return false;
   for(let i=0;i<4;i++)if(box(-.21+i*.13,.48,0,.114,.083,1.97))return true;
@@ -68,7 +69,7 @@ export class FixtureDamage {
         const key=fixtureKey(item);
         if(!this.broken.has(key) && hitsFixture(from,to,item)) {
           const count=1+(this.hits.get(key)??0);
-          const needed=item.kind==="bench" ? 3 : item.kind==="parkingSign" ? 2 : 1;
+          const needed=item.kind==="bench" ? 3 : (item.kind==="parkingSign" || item.kind==="postbox") ? 2 : 1;
           if(count<needed){this.hits.set(key,count);continue;}
 
           const dx=to.x-from.x, dy=to.y-from.y, dz=to.z-from.z;

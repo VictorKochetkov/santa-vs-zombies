@@ -10,8 +10,8 @@ function packCounts(wave: number) {
   return {
     scouts: 2,
     walkers: Math.floor(strength / 3),
-    main: 2 + strength,
-    runners: wave >= 2 ? 2 : 0,
+    main: wave <= 3 ? 1 + strength : 2 + strength,
+    runners: wave === 1 ? 0 : wave <= 3 ? 1 : 2,
     flank: wave >= 3 ? 1 + Math.floor(strength / 2) : 0,
     stragglers: Math.floor(strength / 3),
   };

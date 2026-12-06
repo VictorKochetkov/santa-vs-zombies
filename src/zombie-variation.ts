@@ -47,9 +47,11 @@ const brutesWithMascot = [...earlyBrutes, "bearMascot"] as const;
 const earlyWalkers = ["police", "doctor", "clown"] as const;
 
 export function zombieProfession(kind: ZombieKind, variation: ReturnType<typeof zombieVariation>, spawnWave = 1) {
-  if (!variation.uniform) return undefined;
+  if (!variation.uniform || (kind === "brute" && spawnWave < 7)) return undefined;
   let options: readonly (typeof professions)[ZombieKind][number][] = professions[kind];
-  if (kind === "brute" && spawnWave < 9) options = spawnWave < 6 ? earlyBrutes : brutesWithMascot;
-  if (kind === "walker" && spawnWave < 8) options = earlyWalkers;
+  if (kind === "brute" && spawnWave < 13) {
+    options = spawnWave < 12 ? earlyBrutes : brutesWithMascot;
+  }
+  if (kind === "walker" && spawnWave < 14) options = earlyWalkers;
   return options[Math.floor(variation.uniformRoll * options.length)];
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FixtureDamage } from "../src/snowman-damage.ts";
 import { heightAt,parkFixtures } from "../src/park-layout.ts";
 
-for(const [kind,height,count] of [["bench",.73,3],["parkingSign",2,2]]) {
+for(const [kind,height,count] of [["bench",.73,3],["parkingSign",2,2],["postbox",1,2]]) {
   test(kind+" breaks once after direct hits and reappears after reset",()=>{
     let item;
     for(let x=-9;x<=9 && !item;x++) for(let z=-9;z<=9 && !item;z++)

@@ -136,6 +136,22 @@ function furnitureDebris(item:ParkFixture,dir:Point & {y:number},root:TransformN
     toss(panel,0,2,0,.059,Math.PI/2);
     post.rod(v(0,-1.07,0),v(0,1.07,0),.075,"#829093");
     toss(post,0,1.15,0,.038,Math.PI/2);
+  } else if(item.kind==="postbox") {
+    const lid=new Batch();
+    lid.add(box,v(0,0,0),v(.68,.13,.90),"#772f32");
+    lid.add(box,v(0,.08,0),v(.70,.07,.92),snow);
+    toss(lid,0,1.62,0,.065,0);
+    for(const side of [-1,1]) {
+      const wall=new Batch();
+      wall.add(box,v(0,0,0),v(.045,1.42,.77),"#a43e3b");
+      toss(wall,side*.245,.92,0,.023,Math.PI/2);
+      const end=new Batch();
+      end.add(box,v(0,0,0),v(.49,.045,1.42),"#984844",Quaternion.RotationAxis(v(1,0,0),Math.PI/2));
+      toss(end,0,.92,side*.36,.245,Math.PI/2);
+    }
+    const base=new Batch();
+    base.add(box,v(0,0,0),v(.65,.30,.87),"#485451");
+    toss(base,0,.14,0,.15,0);
   } else {
     for(let i=0;i<6;i++) {
       const back=i>=4, width=back ? .072 : .114, thick=back ? .127 : .077;
@@ -331,6 +347,14 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
           panel.parent = root;
           panel.isPickable = false;
         }
+      } else if (item.kind==="postbox") {
+        const body=new Batch(), trim=new Batch();
+        const plaque=drawParkDetail(item,body,trim,root,postal);
+        const intact=body.build(root,"postbox",paint);
+        if(plaque)plaque.parent=intact;
+        trim.build(intact,"postbox trim",glow);
+        cast(intact);
+        effects.trackBreakable(item,intact,dir=>furnitureDebris(item,dir,root,paint,cast));
       } else if (item.kind==="snowman" || item.kind==="bench" || item.kind==="parkingSign") {
         const figure=new Batch();
         if(item.kind==="bench")bench(item,figure);

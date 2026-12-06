@@ -100,6 +100,13 @@ export function groundskeeper(variant: number): Uniform {
   };
 }
 
+export const winterCoat: Uniform = {
+  sleeveColor: "#63564f", trousers: "#48505a",
+  jacket(mesh) { jacket(mesh,"#63564f",-.18,true); },
+  headwear() {},
+  sleeve() {},
+};
+
 export function builder(variant: number): Uniform {
   const vest = ["#f37b32","#e99a34","#ed6937"][variant];
   const denim = ["#41566b","#465968","#525e66"][variant], tape = "#e8ecd1";

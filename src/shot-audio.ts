@@ -2,6 +2,8 @@ import { randomGenerator } from "./world.ts";
 import { pumpTiming, type WeaponId } from "./weapons.ts";
 
 const reports = {
+  minigun: { seed: 9523, length: .115, cutoff: 3600, attack: .87, crackDecay: 180,
+    mid: .89, midDecay: 61, bass: .72, pitch: 148, bassDecay: 56, tickAt: .018, tick: .35, level: .59 },
   shotgun: { seed: 3401, length: .62, cutoff: 3600, attack: 1.4, crackDecay: 82,
     mid: 1.26, midDecay: 23, bass: 1.05, pitch: 106, bassDecay: 21, tickAt: .038, tick: .5, level: .975 },
   // A bright snap and a light, separate tick.

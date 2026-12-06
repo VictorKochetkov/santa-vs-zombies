@@ -105,6 +105,25 @@ function start() {
   const drawMinimap = createMinimap(document.querySelector<HTMLCanvasElement>("#minimap")!);
   const renderedPlayer = {...game.player};
   let paused = false, ready = false, best = readRecord(), time = 0, accumulator = 0;
+  let motor: OscillatorNode | undefined;
+  function updateMotor(spin: number) {
+    if (!audio || audio.state !== "running" || !spin) {
+      motor?.stop();
+      motor = undefined;
+      return;
+    }
+    if (!motor) {
+      motor = audio.createOscillator();
+      const gain = audio.createGain();
+      gain.gain.value = .025;
+      motor.type = "triangle";
+      motor.connect(gain).connect(audio.destination);
+      const source = motor;
+      source.onended = () => { source.disconnect(); gain.disconnect(); };
+      source.start();
+    }
+    motor.frequency.setTargetAtTime(43 + spin*125, audio.currentTime, .03);
+  }
   let audio: AudioContext | undefined;
   function enableAudio() {
     try {
@@ -210,6 +229,7 @@ function start() {
   }
   const ammoModels = {
     pistol:createAmmoModel(scene,"pistol"), ak:createAmmoModel(scene,"ak"),
+    minigun:createAmmoModel(scene,"minigun"),
     mp5:createAmmoModel(scene,"mp5"), shotgun:createAmmoModel(scene,"shotgun"),
   };
   const syncMagazines = dropRenderer((drop: Point & {weapon: WeaponId}) => ammoModels[drop.weapon]);
@@ -341,6 +361,7 @@ function start() {
     const mode = paused ? "paused" : game.phase;
     if (mode !== "playing") {
       depletedUntil = 0;
+      updateMotor(0);
       voices.stop();
       music.stop(mode !== "paused");
       reloadAudio.stop(mode !== "paused");
@@ -704,14 +725,15 @@ function start() {
       if(!model){model=createPlayer(scene,()=>{},light.cast);remotePlayers.set(id,model);}
       const previous = coop.previousHeroes[id]?.player ?? h.player;
       const position = {x:previous.x+(h.player.x-previous.x)*alpha, z:previous.z+(h.player.z-previous.z)*alpha};
-      model.equip(h.weapon);model.update(position,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h));
+      model.equip(h.weapon);model.update(position,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h),h.barrelSpin);
     }
     avatar.equip(game.weapon);
-    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.pump,move,game.elapsed-game.shoveAt-shoveLag,game.shoveHeading,contactFor(game));
+    avatar.update(renderedPlayer,game.facing,paused ? 0 : dt,playing(),game.recoil,game.reloadProgress,game.steadiness,game.pump,move,game.elapsed-game.shoveAt-shoveLag,game.shoveHeading,contactFor(game),game.barrelSpin);
     const aimTarget = playing() && trace(game.player, game.facing, weapons[game.weapon].range).contact?.zombie;
     drawReticle(cursor, !!aimTarget);
     if (playing()) {
       if (!document.hidden && document.hasFocus()) music.update(audio, game.player, game.zombies);
+      updateMotor(!document.hidden && document.hasFocus() ? game.barrelSpin : 0);
       voices.update(audio, dt, game.zombies, game.player, view.right);
       reloadAudio.update(audio, game.reloadProgress, game.weapon);
     }

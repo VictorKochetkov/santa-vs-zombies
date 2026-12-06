@@ -125,8 +125,23 @@ export function createWeaponModel(scene: Scene, parent: TransformNode | null, ca
   const pump = blank();
   const pumpMount = weapon === "shotgun" ? new TransformNode("sliding fore-end", scene) : undefined;
   if (pumpMount) pumpMount.parent = root;
-  const tip = new Vector3(0, .057, { pistol: .112, ak: .619, mp5: .395, shotgun: .74 }[weapon]);
-  if (weapon === "ak") {
+  const barrels = blank();
+  const rotor = weapon === "minigun" ? new TransformNode("barrel cluster", scene) : undefined;
+  if (rotor) {
+    rotor.parent = root;
+    rotor.position.y = .057;
+  }
+  const tip = new Vector3(0, .057, { minigun: .84, pistol: .112, ak: .619, mp5: .395, shotgun: .74 }[weapon]);
+  if (weapon === "minigun") {
+    shell(hardware,"#434f58",[[-.23,.20,.21,.057],[-.16,.27,.25,.057],[.20,.26,.24,.057]],round);
+    shell(magazineMetal,"#606b46",[[-.16,.18,.17,-.065,.10],[.12,.18,.17,-.065,.10]]);
+    for (let i=0;i<6;i++) {
+      const angle = i*Math.PI/3, x = .075*Math.cos(angle), y = .075*Math.sin(angle);
+      shell(barrels,i===0 ? "#9ba6ac" : "#59666f",[[.18,.05,.05,y,x],[tip.z,.05,.05,y,x]],round);
+      shell(barrels,"#222a30",[[tip.z,.034,.034,y,x],[tip.z+.002,.034,.034,y,x]],round);
+    }
+    for (const z of [.29,.71]) shell(barrels,"#353f46",[[z,.21,.21],[z+.045,.21,.21]],round);
+  } else if (weapon === "ak") {
     shapeAK(hardware, walnut, leather, magazineMetal);
   } else if (weapon === "shotgun") {
     shell(leather, "#303a40", [[-.45,.098,.15,-.045],[-.34,.095,.135,-.034],[-.18,.065,.09,-.02],[-.09,.071,.074,.005]]);
@@ -165,7 +180,7 @@ export function createWeaponModel(scene: Scene, parent: TransformNode | null, ca
 
   // Batch by finish so detailing the silhouette adds no per-piece draw calls.
   for (const [name, surface, shine] of [
-    ["blued steel",hardware,.32], ["stamped magazine",magazineMetal,.25], ["oiled walnut",walnut,.13], ["worn sling and pad",leather,.045], ["ribbed fore-end",pump,.11],
+    ["rotating barrels",barrels,.4], ["blued steel",hardware,.32], ["stamped magazine",magazineMetal,.25], ["oiled walnut",walnut,.13], ["worn sling and pad",leather,.045], ["ribbed fore-end",pump,.11],
   ] as const) {
     if (!surface.positions.length) continue;
     const mesh = new Mesh(name, scene);
@@ -179,9 +194,9 @@ export function createWeaponModel(scene: Scene, parent: TransformNode | null, ca
     finish.specularPower = surface === hardware ? 52 : 20;
     if (surface === walnut) finish.diffuseTexture = walnutGrain(scene);
     mesh.material = finish;
-    mesh.parent = surface === pump ? pumpMount! : surface === magazineMetal ? magazineMount : root;
+    mesh.parent = surface === barrels ? rotor! : surface === pump ? pumpMount! : surface === magazineMetal ? magazineMount : root;
     mesh.isPickable = false;
     cast(mesh);
   }
-  return {root, tip, magazineMount, pumpMount};
+  return {root, tip, magazineMount, pumpMount, rotor};
 }

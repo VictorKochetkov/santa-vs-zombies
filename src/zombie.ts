@@ -12,7 +12,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { builder, courier, groundskeeper, uniforms, type Uniform } from "./zombie-uniforms";
+import { winterCoat, builder, courier, groundskeeper, uniforms, type Uniform } from "./zombie-uniforms";
 import { zombieGun, zombieProfession, zombieVariation } from "./zombie-variation";
 import { strikePose } from "./zombie-attack";
 import { carryShovelPose, hockeyStickPose } from "./hockey-stick";
@@ -144,6 +144,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       forearm: uniform.forearm && template("padded glove and sleeve", uniform.forearm),
     };
   }
+  const earlyBrute = makeKit(winterCoat, quilted, 0);
   const civilians = {
     runner: [
       makeOutfit(hood,courier(0),0),
@@ -231,7 +232,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const choices = civilians[zombie.kind];
     const individual = zombieVariation(zombie.id, crowdSeed);
     const profession = zombie.ride ?? zombieProfession(zombie.kind, individual, zombie.spawnWave);
-    const kit = profession && kits[profession];
+    const kit = profession ? kits[profession] : zombie.kind === "brute" && (zombie.spawnWave ?? 1) < 6 ? earlyBrute : undefined;
     const look = kit?.look ?? choices[individual.jacket];
     const headMesh = kit?.look.head ?? choices[individual.head].head;
     const { thigh, shin } = kit?.trousers ?? civilianTrousers[zombie.kind];

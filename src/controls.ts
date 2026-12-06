@@ -2,6 +2,7 @@ export function controls(canvas: HTMLCanvasElement, reload: () => void, cycleWea
   const keys = new Set<string>();
   const stick = document.querySelector<HTMLElement>("#joystick")!;
   const knob = document.querySelector<HTMLElement>("#stick")!;
+  document.querySelector<HTMLButtonElement>("#cycle-weapon")!.onclick = () => { if (playing()) cycleWeapon(); };
   const fire = document.querySelector<HTMLButtonElement>("#fire")!;
   let stickId: number | undefined, fireId: number | undefined, mouseId: number | undefined;
   let sx = 0, sy = 0;

@@ -282,6 +282,7 @@ kbd { border: 1px solid var(--ink); background: var(--ink); color: var(--paper);
 #joystick { background: radial-gradient(circle,transparent 58%,#e0d1b3aa 59% 60%,transparent 61%),#19382ec9; }
 #stick { background: var(--paper); border: 3px double var(--ink); }
 #fire { background: var(--red); text-transform: uppercase; }
+#cycle-weapon { border: 1px solid var(--paper); background: var(--ink); color: var(--paper); padding: 8px; border-radius: 4px; }
 #fire.pressed { color: var(--red); background: var(--paper); }
 @media(pointer:coarse),(max-width:650px) {
   #park-interact { bottom: max(112px,calc(env(safe-area-inset-bottom) + 108px)); max-width: calc(100% - 32px); }

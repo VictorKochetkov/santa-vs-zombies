@@ -118,4 +118,5 @@ export function drawParkDetail(item: ParkFixture, b: Batch, lit: Batch, root: Tr
   const plaque = CreatePlane("Santa post plaque",{width:.54,height:.54},root.getScene());
   plaque.position.copyFrom(at(.272,1.01,0)); plaque.rotation.y = -Math.PI/2;
   plaque.material = sign; plaque.parent = root; plaque.isPickable = false;
+  return plaque;
 }

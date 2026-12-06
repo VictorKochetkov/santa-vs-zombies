@@ -19,7 +19,7 @@ test("the next attack counts down and starts while the previous wave is still al
     match.health = 96;
     match.step(1/60,standing);
     if (match.wave===1 && match.breakSeconds!==undefined) {
-      assert.equal(match.zombies.filter(z=>z.waveMember===1).length,4);
+      assert.equal(match.zombies.filter(z=>z.waveMember===1).length,3);
       if (shown.at(-1)!==match.breakSeconds) shown.push(match.breakSeconds);
     }
   }
@@ -96,7 +96,7 @@ test("an empty magazine starts one timed reload, including while fire stays held
   assert.equal(match.ammo, weapons.pistol.capacity-1);
 });
 
-test("the first wave teaches all three silhouettes with distinct speeds and hit counts", () => {
+test("the first wave introduces walkers and runners with distinct speeds and hit counts", () => {
   const match = game();
   const byId = new Map();
   for (let frame=0; frame<2400 && match.wave===1; frame++) {
@@ -106,7 +106,7 @@ test("the first wave teaches all three silhouettes with distinct speeds and hit 
   }
   const arrivals = [...byId.values()];
   assert.deepEqual(arrivals.slice(0,2).map(z => z.kind), ["walker","runner"]);
-  assert.deepEqual([...new Set(arrivals.map(z => z.kind))].sort(), ["brute","runner","walker"]);
+  assert.deepEqual([...new Set(arrivals.map(z => z.kind))].sort(), ["runner","walker"]);
   for (const z of arrivals) {
     const target = new Defense(() => true, Math.random, () => false);
     target.start();
@@ -119,8 +119,7 @@ test("the first wave teaches all three silhouettes with distinct speeds and hit 
     assert.equal(hits, {runner:2,walker:3,brute:14}[z.kind]);
   }
   const speeds = kind => arrivals.filter(z => z.kind===kind).map(z => z.speed);
-  assert.ok(Math.max(...speeds("walker")) < Math.min(...speeds("brute")));
-  assert.ok(Math.max(...speeds("brute")) < Math.min(...speeds("runner")));
+  assert.ok(Math.max(...speeds("walker")) < Math.min(...speeds("runner")));
 });
 
 test("Santa can aim before firing while running, with mouse or touch", () => {
@@ -321,9 +320,9 @@ test("profession-specific drops can be collected once", async () => {
   for (let id = 100; id < 280; id++) {
     for (const kind of ["runner", "walker", "brute"]) {
       const match = game();
-      const profession = zombieProfession(kind, zombieVariation(id, match.crowdSeed));
+      const profession = zombieProfession(kind, zombieVariation(id, match.crowdSeed),14);
       match.health = 33;
-      const target = { id, kind, x:0, z:3, health:1, speed:0, facing:0, flash:0 };
+      const target = { id, kind, spawnWave:14, x:0, z:3, health:1, speed:0, facing:0, flash:0 };
       match.zombies = [target];
       match.step(.15, {...standing, aim:0, fire:true});
       assert.equal(target.health, 0);
@@ -359,7 +358,7 @@ test("profession-specific drops can be collected once", async () => {
     }
   }
   assert.deepEqual(doctorDrops, new Set([true,false]));
-  for (const profession of ["police","soldier"]) assert.deepEqual(outcomes.get(profession), new Set([true,false]));
+  for (const profession of ["police","soldier","swat"]) assert.deepEqual(outcomes.get(profession), new Set([true,false]));
   for (const other of [undefined,"chef","doctor","firefighter","hockeyPlayer"]) assert.deepEqual(outcomes.get(other), new Set([false]));
 });
 
@@ -496,7 +495,7 @@ test("armed zombies telegraph infrequent shots that can miss or hit cover", () =
     match.start();
     match.crowdSeed = 21;
     const kind = role === "swat" ? "brute" : role === "police" ? "walker" : "runner";
-    const spawnWave = role === "swat" ? 9 : 1;
+    const spawnWave = role === "swat" ? 13 : 1;
     let id = 1;
     while (id < 1000 && (zombieProfession(kind,zombieVariation(id,21),spawnWave) !== role ||
       zombieGun(role,id,21) !== weapon)) id++;
@@ -540,4 +539,62 @@ test("Santa keeps his running speed after sustained movement", () => {
   const start = match.player.x;
   for(let i=0;i<60*15;i++) match.step(1/60,run);
   assert.ok(Math.abs(match.player.x-start-15*3.65)<.01);
+});
+
+test("the minigun requires manual selection and spin-up, even after picking up a belt",()=>{
+  const match=game();
+  match.weaponDrop={...match.player,weapon:"minigun"};
+  match.step(1/60,standing);
+  assert.equal(match.weapon,"pistol");
+  match.ammo=1;
+  match.spareMagazines=0;
+  match.step(1/60,{...standing,fire:true});
+  assert.equal(match.weapon,"pistol");
+  match.droppedMagazines.add({...match.player,weapon:"minigun"});
+  match.step(1/60,standing);
+  assert.equal(match.weapon,"pistol");
+  match.cycleWeapon();
+  assert.equal(match.weapon,"minigun");
+  assert.equal(match.ammo,90);
+  assert.equal(match.spareMagazines,1);
+  const fire={...standing,fire:true};
+  for(let i=0;i<29;i++) assert.equal(match.step(1/60,fire),undefined);
+  for(let i=0;i<12;i++) match.step(1/60,fire);
+  assert.ok(match.ammo<=88);
+  for(let i=0;i<25;i++) match.step(1/60,standing);
+  assert.equal(match.barrelSpin,0);
+});
+
+test("belt drops start three waves after collection and ignore overlapping older waves",()=>{
+  const match=game();
+  for(const [index,wave] of [3,10,12,12,14,15,15,14,18].entries()) {
+    match.applyWave(wave,1,1);
+    if(index===3) {
+      match.weaponDrop={...match.player,weapon:"minigun"};
+      match.step(.01,standing);
+    }
+    const zombie={kind:"walker",waveMember:wave,id:500+index,x:0,z:5,health:1,speed:0,facing:0,flash:0};
+    match.zombies.push(zombie);
+    match.step(.26,{...standing,fire:true,trace:()=>({to:zombie,contact:{zombie,zone:{part:"body"}}})});
+    const belts=[...match.droppedMagazines].filter(drop=>drop.weapon==="minigun");
+    assert.equal(belts.length,index<5 ? 0 : index<8 ? 1 : 2);
+  }
+});
+
+test("minigun first becomes available in wave ten in solo and shared rooms",()=>{
+  for (const shared of [false,true]) {
+    const hero=game(), world=shared ? game() : hero;
+    for(const weapon of ["ak","mp5","shotgun"]) {
+      world.weaponDrop={...hero.player,weapon};
+      hero.step(.01,standing,shared ? world : undefined);
+      if(shared) world.copyRoom(hero);
+    }
+    world.applyWave(9,1,1);
+    hero.elapsed+=15;
+    hero.step(.01,standing,shared ? world : undefined);
+    assert.equal(hero.weaponDrop,undefined);
+    world.applyWave(10,1,1);
+    hero.step(.01,standing,shared ? world : undefined);
+    assert.equal(hero.weaponDrop?.weapon,"minigun");
+  }
 });

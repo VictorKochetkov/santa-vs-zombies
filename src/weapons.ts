@@ -1,5 +1,6 @@
 import { tr } from "./locale.ts";
 export const weapons = {
+  minigun: { name: tr("Миниган", "Minigun"), capacity: 90, interval: .05, range: 22, reload: 2.4, kick: .9, bloom: .42, maxBloom: 3.8 },
   pistol: { name: tr("Глок", "Glock"), capacity: 15, interval: .25, range: 13, reload: 1.15, kick: .8, bloom: .85, maxBloom: 2.4 },
   ak: { name: tr("АК", "AK"), capacity: 30, interval: .115, range: 21, reload: 1.35, kick: 1.15, bloom: 1.15, maxBloom: 5.5 },
   mp5: { name: "MPX", capacity: 30, interval: .08, range: 16, reload: 1.25, kick: .72, bloom: .48, maxBloom: 3 },
@@ -7,7 +8,7 @@ export const weapons = {
 } as const;
 
 export type WeaponId = keyof typeof weapons;
-export const fieldWeapons = ["ak", "mp5", "shotgun"] as const;
+export const fieldWeapons = ["ak", "mp5", "shotgun", "minigun"] as const;
 
 export const weaponPriority: readonly WeaponId[] = ["mp5", "ak", "shotgun", "pistol"];
 

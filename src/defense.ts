@@ -71,6 +71,8 @@ export class Defense {
   droppedMagazines = new Set<AmmoPickup>();
   private nextSupply = 0;
   private supplyAngle = .7;
+  barrelSpin = 0;
+  private nextBeltWave = Infinity;
   reloadTime = 0;
   facing = .85;
   hurt = 0;
@@ -169,6 +171,7 @@ export class Defense {
   private equip(weapon: WeaponId) {
     this.clearFireRequest();
     this.cancelReload();
+    this.barrelSpin = 0;
     this.weapon = weapon;
     this.burstSpread = 0;
     this.recoil = 0;
@@ -178,6 +181,7 @@ export class Defense {
   cycleWeapon() {
     if (this.phase !== "playing" || !this.hasMultipleWeapons) return;
     const owned = weaponPriority.filter(id => this.stocks.has(id));
+    if (this.stocks.has("minigun")) owned.push("minigun");
     const next = owned.indexOf(this.weapon) + 1;
     this.equip(owned[next % owned.length]);
   }
@@ -187,14 +191,15 @@ export class Defense {
     return this.team ? this.team.every(p => !p.health || distanceSquared(p.player,point)>radius**2)
       : distanceSquared(this.player,point)>radius**2;
   }
-  private updateWeaponDrop() {
+  private updateWeaponDrop(wave = this.wave) {
     if (this.weaponDrop) {
       const distance = distanceSquared(this.player, this.weaponDrop);
       if (distance < .95) {
         const { weapon } = this.weaponDrop;
-        this.stocks.set(weapon, { loaded: weapons[weapon].capacity, reserveRounds: 2 * weapons[weapon].capacity + (this.bankedAmmo.get(weapon) ?? 0) });
+        if (weapon === "minigun" && this.nextBeltWave === Infinity) this.nextBeltWave = wave + 3;
+        this.stocks.set(weapon, { loaded: weapons[weapon].capacity, reserveRounds: (weapon === "minigun" ? 0 : 2 * weapons[weapon].capacity) + (this.bankedAmmo.get(weapon) ?? 0) });
         this.bankedAmmo.delete(weapon);
-        if (weaponPriority.indexOf(weapon) < weaponPriority.indexOf(this.weapon) || (!this.ammo && !this.reloadTime && !this.reserveRounds)) this.equip(weapon);
+        if (weapon !== "minigun" && (weaponPriority.indexOf(weapon) < weaponPriority.indexOf(this.weapon) || (!this.ammo && !this.reloadTime && !this.reserveRounds))) this.equip(weapon);
         this.weaponDrop = undefined;
         this.nextWeaponTime = this.elapsed + 14;
       } else if (this.abandoned(this.weaponDrop,20)) {
@@ -202,7 +207,7 @@ export class Defense {
       }
     }
     if (this.weaponDrop || this.elapsed < this.nextWeaponTime) return;
-    const weapon = fieldWeapons.find(id => !this.stocks.has(id));
+    const weapon = fieldWeapons.find(id => !this.stocks.has(id) && (id !== "minigun" || wave >= 10));
     if (!weapon) return;
     for (let attempt = 0; attempt < 12; attempt++) {
       this.dropAngle += 2.4;
@@ -227,7 +232,7 @@ export class Defense {
     const wasEmpty = !stock.loaded && !stock.reserveRounds;
     const holdingDryGun = !this.ammo && !this.reserveRounds && !this.reloadTime;
     stock.reserveRounds += rounds;
-    if (id !== this.weapon && wasEmpty && (holdingDryGun || weaponPriority.indexOf(id) < weaponPriority.indexOf(this.weapon))) this.equip(id);
+    if (id !== "minigun" && id !== this.weapon && wasEmpty && (holdingDryGun || weaponPriority.indexOf(id) < weaponPriority.indexOf(this.weapon))) this.equip(id);
     else if (id === this.weapon && !this.ammo) this.reload();
   }
 
@@ -263,7 +268,7 @@ export class Defense {
     }
     if (this.ammoCrate || this.elapsed < this.nextSupply) return;
     const heroes = this.team ?? [this];
-    const depleted = heroes.find(hero => hero.health > 0 && hero.needsAmmo());
+    const depleted = heroes.find(hero => hero.health > 0 && hero.weapon !== "minigun" && hero.needsAmmo());
     const recipient = depleted ?? this;
     const moving = Math.hypot(recipient.velocity.x, recipient.velocity.z) > .3;
     if (depleted && moving) this.supplyAngle = Math.atan2(recipient.velocity.z, recipient.velocity.x) - 2.4;
@@ -556,6 +561,10 @@ export class Defense {
       if (victim.health === 0) {
         this.zombies.splice(this.zombies.indexOf(victim), 1);
         this.kills++;
+        if (victim.waveMember && victim.waveMember >= this.nextBeltWave) {
+          this.droppedMagazines.add({ x: victim.x, z: victim.z, weapon: "minigun" });
+          this.nextBeltWave = victim.waveMember + 3;
+        }
         const profession = !victim.ride && zombieProfession(victim.kind, zombieVariation(victim.id, this.crowdSeed), victim.spawnWave);
         let drops: Set<Point> | undefined;
         if (profession === "doctor") drops = this.droppedMedkits;
@@ -598,8 +607,13 @@ export class Defense {
     const shoving = this.elapsed - this.shoveAt < shoveRelease;
     this.advanceReload(dt, fire && !shoving);
     this.updateSupply();
-    this.updateWeaponDrop();
+    this.updateWeaponDrop(room?.wave);
     if (!room) this.advanceHorde(dt,move,[this]);
+    if (this.weapon === "minigun") {
+      const spinning = fire && !shoving && !this.reloadTime && this.ammo > 0;
+      this.barrelSpin = spinning ? Math.min(1, this.barrelSpin + dt / .5) : Math.max(0, this.barrelSpin - dt / .3);
+      if (this.barrelSpin < 1) return;
+    }
     if (this.phase !== "playing" || shoving || (!fire && !this.queuedShotgunShot) || this.shotIn) return;
     this.clearFireRequest();
     if (this.reloadTime) return;
@@ -841,6 +855,7 @@ export class Defense {
     this.ammoCrate = source.ammoCrate;
     this.weaponDrop = source.weaponDrop;
     this.supplyIndex = source.supplyIndex;
+    this.nextBeltWave = source.nextBeltWave;
     this.nextSupply = source.nextSupply;
     this.nextWeaponTime = source.nextWeaponTime;
     this.kills = source.kills;
@@ -850,7 +865,7 @@ export class Defense {
 
   playerState() {
     return { player: this.player, facing: this.facing, health: this.health, hurt: this.hurt,
-      weapon: this.weapon, loaded: this.ammo, reserve: this.reserveRounds, reloadTime: this.reloadTime,
+      weapon: this.weapon, barrelSpin: this.barrelSpin, loaded: this.ammo, reserve: this.reserveRounds, reloadTime: this.reloadTime,
       shoveTargetId: this.shoveTargetId, shoveAt: this.shoveAt, shoveHeading: this.shoveHeading, recoil: this.recoil, steadiness: this.steadiness, swing: this.shotIn, elapsed: this.elapsed };
   }
 

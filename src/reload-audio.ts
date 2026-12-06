@@ -10,6 +10,7 @@ const cues = [
 const finishes = {
   shotgun: { brightness: 1750, weight: 1.05, seed: 329 },
   pistol: { brightness: 3500, weight: .63, seed: 891 },
+  minigun: { brightness: 1460, weight: 1.15, seed: 843 },
   ak:     { brightness: 2200, weight: 1,   seed: 537 },
   mp5:    { brightness: 2850, weight: .82, seed: 723 },
 };
@@ -59,6 +60,7 @@ function makeCue(audio: AudioContext, weapon: WeaponId, index: number) {
 // and opengameart.org/content/gun-reload-sound-effects (Brian MacIntosh).
 const magazineTakes = {
   pistol: { offset: 0, out: .162, insert: .211, latch: .081 },
+  minigun: { offset: .84, out: .347, insert: .415, latch: .249 },
   ak:     { offset: .84, out: .347, insert: .415, latch: .249 },
   mp5:    { offset: 1.68, out: .273, insert: .388, latch: .206 },
 };

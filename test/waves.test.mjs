@@ -17,11 +17,11 @@ test("a wave has nearby scouts, a denser main group, then a gap before the next 
       if (point) entries.push({ ...point, time });
     }
     assert.equal(waves.number, 2);
-    assert.equal(entries.length, 4);
+    assert.equal(entries.length, 3);
     const [first, second] = entries;
     assert.ok(Math.hypot(first.x - second.x, first.z - second.z) < 2);
     assert.ok(second.time - first.time > .7);
-    assert.ok(entries[3].time - entries[2].time < .5);
+    assert.ok(entries[2].time > second.time);
     assert.ok(time - entries.at(-1).time >= 6);
     assert.ok(entries.every(p => Math.hypot(p.x, p.z) >= 12));
   }
@@ -51,7 +51,7 @@ test("a full crowd holds its next arrival until a place opens", () => {
   const waves = new Waves(randomGenerator(19));
   waves.begin(origin);
   for (let i=0; i<1800; i++) waves.next(1/60, origin, origin, false, () => true);
-  assert.equal(waves.pending, 4);
+  assert.equal(waves.pending, 3);
   let arrivals = 0;
   for (let i=0; i<30; i++) if (waves.next(1/60, origin, origin, true, () => true)) arrivals++;
   assert.equal(arrivals, 1);

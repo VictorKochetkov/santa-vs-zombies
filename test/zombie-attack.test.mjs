@@ -11,8 +11,8 @@ function encounter(style) {
   game.start();
   const kind = style === "hockey" ? "brute" : style === "cyclePass" ? "runner" : style;
   let id = 1;
-  while ((zombieProfession(kind,zombieVariation(id,game.crowdSeed)) === "hockeyPlayer") !== (style === "hockey")) id++;
-  const zombie = {id,kind,x:0,z:-.75,speed:0,facing:0,health:3,flash:0};
+  while ((zombieProfession(kind,zombieVariation(id,game.crowdSeed),7) === "hockeyPlayer") !== (style === "hockey")) id++;
+  const zombie = {id,kind,spawnWave:7,x:0,z:-.75,speed:0,facing:0,health:3,flash:0};
   if (style === "cyclePass") zombie.ride = "cyclist";
   game.zombies.push(zombie);
   tickHorde(game,1/60);

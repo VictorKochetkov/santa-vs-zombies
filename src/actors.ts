@@ -58,6 +58,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
     pistol: createWeaponModel(scene, wrist, cast, "pistol"),
     ak: createWeaponModel(scene, rifle, cast, "ak"),
     shotgun: createWeaponModel(scene, rifle, cast, "shotgun"),
+    minigun: createWeaponModel(scene, rifle, cast, "minigun"),
     mp5: createWeaponModel(scene, rifle, cast, "mp5"),
   };
   mountPistol(models.pistol.root);
@@ -65,6 +66,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
   models.shotgun.root.setEnabled(false);
   models.ak.root.setEnabled(false);
   models.mp5.root.setEnabled(false);
+  models.minigun.root.setEnabled(false);
   rifle.position.set(.128, .232, .31);
 
   const flash = CreateSphere("muzzle flash", {diameter: 1, segments: 5}, scene);
@@ -104,7 +106,8 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       flash.position.z += .085;
     },
     muzzle() { return Vector3.TransformCoordinates(models[selected].tip, models[selected].root.computeWorldMatrix(true)); },
-    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, pump = 0, moveIntent?: Point, shoveAge = 1, shoveHeading = aim, contact?: Vector3) {
+    update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, pump = 0, moveIntent?: Point, shoveAge = 1, shoveHeading = aim, contact?: Vector3, barrelSpin = 0) {
+      if (selected === "minigun") models.minigun.rotor!.rotation.z += barrelSpin * delta * 35;
       const shove = contact ? ramp(shoveAge,0,shoveContactAt)*(1-ramp(shoveAge,.24,handRecoverAt)) : 0;
       const holdingPistol = selected === "pistol";
       models.pistol.root.setEnabled(holdingPistol);
@@ -247,7 +250,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       pelvis.position.y = pelvisY;
       breathing += delta * (2.05 + run * 1.7);
       const breath = Math.sin(breathing);
-      const automatic = selected === "ak" || selected === "mp5";
+      const automatic = selected === "ak" || selected === "mp5" || selected === "minigun";
       const brace = automatic ? run * motion * (1 - steadiness) : 0;
       const lean = .059 + .22*shove + .02 * motion + (.069 * run - .045 * brace) * forwardTravel;
       rotate(model.chest.node, torsoTwist + .30*shove - fore * (.058 + run * .026), lean + breath * .009 + rise * .022 * brace, -bank * .85 - transfer * (.044 - .020 * brace));

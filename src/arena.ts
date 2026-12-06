@@ -10,7 +10,19 @@ import { material } from "./materials";
 export function createAmmoModel(scene: Scene, weapon: WeaponId) {
   const brass = material(scene,"#e1aa57","cartridge brass");
   const parts: Mesh[] = [];
-  if (weapon === "shotgun") {
+  if (weapon === "minigun") {
+    const box = CreateBox("belt box",{width:.55,height:.32,depth:.39},scene);
+    box.position.y=.16;
+    box.material=material(scene,"#64704a","olive belt box");
+    parts.push(box);
+    for(let i=0;i<7;i++) {
+      const round = CreateCylinder("belt round",{height:.21,diameter:.043,tessellation:8},scene);
+      round.rotation.x = Math.PI/2;
+      round.position.set(-.19+i*.064,.34,.06);
+      round.material=brass;
+      parts.push(round);
+    }
+  } else if (weapon === "shotgun") {
     const red = material(scene,"#cf332b","red shell hull");
     for (const [x,z,angle] of [[-.17,.04,-.24],[0,-.055,-.05],[.16,.06,.24]]) {
       for (const [name, length, diameter, shift, finish] of [
