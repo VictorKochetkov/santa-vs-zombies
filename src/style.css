@@ -322,12 +322,34 @@ main:not([data-mode="playing"]) #minimap { display: none; }
 main[data-mode="ready"] { background: var(--paper); }
 main[data-mode="ready"] :is(#island, #flurries, .edges, .postmark) { visibility: hidden; }
 main[data-mode="ready"] .postmark { display: none; }
+.menu-cover { display: none; }
 main[data-mode="ready"] .brief {
   left: 50%;
   top: 46%;
   transform: translate(-50%, -50%);
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-areas: "copy cover";
+  align-items: center;
+  gap: clamp(18px, 4vw, 56px);
+  width: min(1160px, calc(100% - 2 * var(--edge)));
+  padding: 8px;
   background: transparent;
   border: 0;
   box-shadow: none;
 }
-
+main[data-mode="ready"] .menu-copy { grid-area: copy; }
+main[data-mode="ready"] .menu-cover {
+  grid-area: cover;
+  display: block;
+  width: min(100%, 105dvh);
+  justify-self: center;
+}
+@media (max-width: 700px) {
+  main[data-mode="ready"] .brief {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "cover" "copy";
+    width: min(440px, calc(100% - 2 * var(--edge)));
+  }
+  main[data-mode="ready"] .menu-cover { width: min(100%, 60dvh); }
+}

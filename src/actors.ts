@@ -44,6 +44,9 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
   shell.isPickable = rim.isPickable = false;
   shell.setEnabled(false);
   const reachLeft = poseArm(leftArm);
+  const reachRight = poseArm(rightArm);
+  const rifleRotation = Quaternion.Identity();
+  const rifleGrip = Vector3.Zero();
   const shoveInverse = Matrix.Identity(), palm = Vector3.Zero();
   const armJoints = [leftArm.shoulder.node, leftArm.elbow.node, leftArm.wrist.node];
   const carryRotations = armJoints.map(() => Quaternion.Identity());
@@ -110,6 +113,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       if (selected === "minigun") models.minigun.rotor!.rotation.z += barrelSpin * delta * 35;
       const shove = contact ? ramp(shoveAge,0,shoveContactAt)*(1-ramp(shoveAge,.24,handRecoverAt)) : 0;
       const holdingPistol = selected === "pistol";
+      const holdingCarbine = selected === "ak" || selected === "mp5";
       models.pistol.root.setEnabled(holdingPistol);
       const ground = heightAt(point.x, point.z);
       const dx = previous ? point.x-previous.x : 0;
@@ -269,7 +273,8 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       // Fade both carry poses into the magazine-change animation.
       // Bring the stock in toward the shoulder. Both hands and the mount share the
       // same pose weight as the elbows absorb each landing.
-      const carry = steadiness + brace * (.46 - .10 * rise);
+      const aimHeight = holdingCarbine ? .68 : 1;
+      const carry = (steadiness + brace * (.46 - .10 * rise)) * aimHeight;
       const aimed = carry * (1 - tilt);
       const lowered = (1 - carry) * (1 - tilt);
       rotate(model.head.node, fore * .040 - .08 * aimed, -.78 * lean - .045 + rise * .009 + .16 * aimed,
@@ -282,7 +287,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         target.hip.y += pelvisY;
         solveLeg(target.hip, target.ankle, target.rotation, pelvis.rotationQuaternion!, leg.hip.node, leg.knee.node, leg.ankle.node,
           feet[i].heading - angle + leg.side * .07, feet[i].swing, run);
-        if (holdingPistol) continue;
+        if (holdingPistol || holdingCarbine) continue;
         const support = leg.side < 0;
         // Both mitten centers follow their contacts as the carbine recoils.
         if (support && selected === "pistol") {
@@ -307,6 +312,21 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         rotate(leg.wrist.node, 0, .08, 0);
       }
       leftArm.shoulder.node.position.z = leftArm.shoulder.bind.z - model.chest.bind.z + (.035 + .035*ramp(shoveAge,shoveContactAt,.23))*shove;
+      const stockClearance = holdingCarbine ? .13 + .055 * lowered : 0;
+      rifle.position.set(.128 + .027 * lowered - .025 * aimed + (holdingCarbine ? .025 : 0),
+        .232 - .087 * lowered + .135 * aimed,
+        .31 + .01 * lowered - .032 * aimed + stockClearance - recoil * (holdingCarbine ? .028 : .055));
+      rifle.rotation.x = .88*shove + .26 * lowered - .04 * aimed - .09 * recoil - .18 * tilt;
+      rifle.rotation.z = .28 * tilt;
+      if (holdingCarbine) {
+        // Keep both mittens on their contact points as the stock clears the coat.
+        Quaternion.RotationYawPitchRollToRef(0, rifle.rotation.x, rifle.rotation.z, rifleRotation);
+        rifleGrip.set(.020, -.11, -.09).rotateByQuaternionToRef(rifleRotation, rifleGrip).addInPlace(rifle.position);
+        reachRight(rifleGrip, -.95 + rifle.rotation.x, .08);
+        rifleGrip.set(-.05, -.042 - .19 * travel, .12 - .085 * travel)
+          .rotateByQuaternionToRef(rifleRotation, rifleGrip).addInPlace(rifle.position);
+        reachLeft(rifleGrip, -1.38 + rifle.rotation.x, -.38);
+      }
       if (holdingPistol) posePistol(steadiness*(1-shove), fore, recoil, tilt, travel);
       if (shove && contact) {
         model.chest.node.computeWorldMatrix(true).invertToRef(shoveInverse);
@@ -318,10 +338,6 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
           Quaternion.SlerpToRef(carryRotations[i],rotation,shove,rotation);
         }
       }
-      rifle.position.set(.128 + .027 * lowered - .025 * aimed, .232 - .087 * lowered + .135 * aimed,
-        .31 + .01 * lowered - .032 * aimed - recoil * .055);
-      rifle.rotation.x = .88*shove + .26 * lowered - .04 * aimed - .09 * recoil - .18 * tilt;
-      rifle.rotation.z = .28 * tilt;
       models.shotgun.pumpMount!.position.z = -.105 * pump;
       const { magazineMount } = models[selected];
       magazineMount.position.set(-.04 * travel, -.19 * travel, -.05 * travel);

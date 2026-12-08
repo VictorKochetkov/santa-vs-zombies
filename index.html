@@ -8,6 +8,7 @@ body { margin: 0; background: #f3e7c9; }
 #startup {
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 36rem);
   place-content: center;
   padding: 24px;
   box-sizing: border-box;
@@ -16,14 +17,70 @@ body { margin: 0; background: #f3e7c9; }
   font: 16px/1.5 Georgia, serif;
 }
 #startup a { color: #893025; }
-.startup-title { font-size: clamp(24px, 7vw, 40px); }
+.startup-title { font-size: clamp(24px, min(7vw, 8dvh), 40px); }
+.postcard-cover {
+  position: relative;
+  box-sizing: border-box;
+  padding: clamp(5px, 1vw, 10px);
+  border: 3px solid transparent;
+  background:
+    linear-gradient(#fff4d8, #fff4d8) padding-box,
+    repeating-linear-gradient(130deg, #ab3328 0 11px, #fff4d8 11px 18px, #19382e 18px 29px, #fff4d8 29px 36px) border-box;
+  box-shadow: 4px 5px 0 #19382e;
+}
+.postcard-cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.postcard-cover::before,
+.postcard-cover::after {
+  position: absolute;
+  pointer-events: none;
+}
+.postcard-cover::before {
+  content: "❄";
+  display: grid;
+  place-items: center;
+  inset: 8% auto auto 6%;
+  width: min(13%, 53px);
+  aspect-ratio: 1;
+  background: #f3e7c9;
+  color: #ab3328;
+  outline: 1px dashed #ab3328;
+  outline-offset: -4px;
+  box-shadow: 1px 2px 3px #16201870;
+  font: bold clamp(16px, 3vw, 30px)/1 Georgia, serif;
+  transform: rotate(-8deg);
+}
+.postcard-cover::after {
+  content: "";
+  inset: 14% auto auto 12%;
+  width: min(22%, 100px);
+  aspect-ratio: 2.5;
+  background:
+    radial-gradient(circle closest-side, transparent 76%, #254034 80% 90%, transparent 94%) left center / 40% 100% no-repeat,
+    repeating-linear-gradient(to bottom, #254034 0 1px, transparent 1px 5px) right center / 62% 40% no-repeat;
+  opacity: .7;
+  transform: rotate(-11deg);
+}
+.startup-cover {
+  width: min(100%, 76dvh);
+  margin: 12px auto;
+}
+#desktop-only p { max-width: 34ch; margin: 16px auto 0; }
 </style>
 <noscript><style>#startup-status { display: none; }</style></noscript>
 </head><body>
 <div id="startup">
   <strong class="startup-title">SANTA VS ZOMBIE</strong>
   <div id="startup-status" role="status" data-en="Loading game…">Загрузка игры…</div>
-  <div id="desktop-only" role="status" data-en="This game is only available on desktop. Open this page on a computer to play." hidden>Игра доступна только на компьютере. Открой эту страницу на ПК или ноутбуке, чтобы сыграть.</div>
+  <div id="desktop-only" hidden>
+    <div class="postcard-cover startup-cover" aria-hidden="true">
+      <img src="/src/assets/santa-park.jpg" width="1200" height="800" alt="">
+    </div>
+    <p role="status" data-en="This game is only available on desktop. Open this page on a computer to play.">Игра доступна только на компьютере. Открой эту страницу на ПК или ноутбуке, чтобы сыграть.</p>
+  </div>
   <a id="startup-retry" href="" data-en="Reload page" hidden>Обновить страницу</a>
   <noscript>Для запуска игры включи JavaScript. / Enable JavaScript to play.</noscript>
 </div>
@@ -47,19 +104,24 @@ body { margin: 0; background: #f3e7c9; }
     </defs>
 </svg>
 <section class="brief" aria-labelledby="headline">
-<svg class="postmark" viewBox="0 0 76 85" aria-hidden="true">
-  <path d="M3 3h70v79H3z" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="4 2"/>
-  <path fill="currentColor" d="M7 7h62v71H7z"/>
-  <circle cx="49" cy="27" r="13" fill="#e0aa72"/>
-  <path fill="#f3e7c9" d="M8 62l19-9 12 4 13-9 16 6v20H8z"/>
-  <path fill="#19382e" d="M18 61l7-12h-4l6-11h-3l6-13 6 13h-3l6 11h-4l7 12H32v6h-4v-6zm26 4 5-9h-3l6-12 6 12h-3l5 9h-6v4h-3v-4z"/>
-</svg>
-<h1 id="headline">SANTA<br><em>VS</em> ZOMBIE</h1>
-<p id="description" data-en="Survive as long as you can in the snowy park. Start with a pistol and pick up weapons on the run.">Продержись в новогоднем парке как можно дольше. Начни с пистолетом и подбирай оружие на бегу.</p>
-<button id="action" disabled><span id="action-text" data-en="Loading…">Загрузка…</span><b aria-hidden="true">→</b></button>
-<button id="coop-start" disabled data-en="Play with friends">Играть с друзьями</button>
-<p id="coop-status" role="status"></p>
-<p id="record" hidden></p>
+  <div class="postcard-cover menu-cover" aria-hidden="true">
+    <img src="/src/assets/santa-park.jpg" width="1200" height="800" alt="">
+  </div>
+  <div class="menu-copy">
+    <svg class="postmark" viewBox="0 0 76 85" aria-hidden="true">
+      <path d="M3 3h70v79H3z" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="4 2"/>
+      <path fill="currentColor" d="M7 7h62v71H7z"/>
+      <circle cx="49" cy="27" r="13" fill="#e0aa72"/>
+      <path fill="#f3e7c9" d="M8 62l19-9 12 4 13-9 16 6v20H8z"/>
+      <path fill="#19382e" d="M18 61l7-12h-4l6-11h-3l6-13 6 13h-3l6 11h-4l7 12H32v6h-4v-6zm26 4 5-9h-3l6-12 6 12h-3l5 9h-6v4h-3v-4z"/>
+    </svg>
+    <h1 id="headline">SANTA<br><em>VS</em> ZOMBIE</h1>
+    <p id="description" data-en="Survive as long as you can in the snowy park. Start with a pistol and pick up weapons on the run.">Продержись в новогоднем парке как можно дольше. Начни с пистолетом и подбирай оружие на бегу.</p>
+    <button id="action" disabled><span id="action-text" data-en="Loading…">Загрузка…</span><b aria-hidden="true">→</b></button>
+    <button id="coop-start" hidden disabled data-en="Play with friends">Играть с друзьями</button>
+    <p id="coop-status" role="status"></p>
+    <p id="record" hidden></p>
+  </div>
 </section>
 <button id="invite" hidden data-en="Invite link">Ссылка для друзей</button>
 <span id="weapon-drop" hidden></span>

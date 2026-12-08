@@ -46,6 +46,7 @@ function el<T extends HTMLElement = HTMLElement>(id: string) { return document.g
 const main = document.querySelector("main")!;
 const action = el<HTMLButtonElement>("action");
 const canvas = el<HTMLCanvasElement>("island");
+const multiplayerEnabled = false;
 const recordKey = "santa-vs-zombie.best-kills.v1";
 function readRecord() {
   try { return Number(localStorage.getItem(recordKey)) || 0; } catch { return 0; }
@@ -367,8 +368,8 @@ function start() {
       reloadAudio.stop(mode !== "paused");
       hitPulse?.cancel();
     }
-    coopButton.hidden = mode !== "ready";
-    coopButton.disabled = !ready || coop.connected;
+    coopButton.hidden = !multiplayerEnabled || mode !== "ready";
+    coopButton.disabled = !multiplayerEnabled || !ready || coop.connected;
     main.dataset.mode = mode;
     document.querySelector<HTMLElement>(".brief")!.hidden = mode === "playing";
     document.querySelector<HTMLElement>(".topstats")!.hidden = mode === "ready";
@@ -390,7 +391,7 @@ function start() {
     el("record").textContent = tr("Рекорд по числу убитых · ", "Most zombies defeated · ") + best;
   }
   coopButton.onclick = () => {
-    if (!ready || coop.connected) return;
+    if (!multiplayerEnabled || !ready || coop.connected) return;
     enableAudio();
     action.disabled = coopButton.disabled = true;
     el("coop-status").textContent=tr("Подключение…", "Connecting…");
