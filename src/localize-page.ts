@@ -1,7 +1,8 @@
 import { language } from "./locale.ts";
 
-document.documentElement.lang = language;
-if (language === "en") {
+export function localizePage() {
+  document.documentElement.lang = language;
+  if (language !== "en") return;
   for (const node of document.querySelectorAll("[data-en]")) {
     node.textContent = node.getAttribute("data-en");
   }

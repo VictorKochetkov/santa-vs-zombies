@@ -7,7 +7,12 @@ export function selectLanguage(preferences: readonly string[]) {
 }
 
 const browser = globalThis.navigator;
-export const language = selectLanguage(browser?.languages?.length ? browser.languages : [browser?.language ?? "en"]);
+export let language = selectLanguage(browser?.languages?.length ? browser.languages : [browser?.language ?? "en"]);
+
+export function setPlatformLanguage(tag: string) {
+  language = selectLanguage([tag]);
+}
+
 export function tr(ru: string, en: string) {
   return language === "ru" ? ru : en;
 }

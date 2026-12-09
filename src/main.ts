@@ -41,6 +41,7 @@ import { Defense, pursuitRadius, type Shot, type TraceShot, type Zombie } from "
 import { zombieFactory } from "./zombie";
 import { controls } from "./controls";
 import { createAmmoModel, createDroppedMedkit } from "./arena";
+import type { YandexGames } from "./yandex-games";
 
 function el<T extends HTMLElement = HTMLElement>(id: string) { return document.getElementById(id) as T; }
 const main = document.querySelector("main")!;
@@ -55,7 +56,7 @@ function clock(seconds: number) {
   return Math.floor(seconds/60) + tr(" мин ", " min ") + Math.floor(seconds%60) + tr(" с", " s");
 }
 
-function start() {
+export function start(platform?: YandexGames) {
   const engine = new Engine(canvas,true,{stencil:true, adaptToDeviceRatio:true});
   const scene = new Scene(engine);
   scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true;
@@ -126,12 +127,18 @@ function start() {
     motor.frequency.setTargetAtTime(43 + spin*125, audio.currentTime, .03);
   }
   let audio: AudioContext | undefined;
+  function syncPlatformAudio() {
+    if (!audio || !platform) return;
+    const silent = platform.paused || document.hidden || !document.hasFocus();
+    void (silent ? audio.suspend() : audio.resume()).catch(()=>{});
+  }
   function enableAudio() {
     try {
       audio ??= new AudioContext();
       void reloadAudio.prepare(audio);
       void music.prepare(audio);
-      if (audio.state === "suspended") void audio.resume().catch(()=>{});
+      if (platform) syncPlatformAudio();
+      else if (audio.state === "suspended") void audio.resume().catch(()=>{});
     } catch { /* Audio may be unavailable in the browser. */ }
   }
   const playShot = createShotAudio();
@@ -140,7 +147,7 @@ function start() {
   const reloadAudio = createReloadAudio();
   const music = createWaveMusic();
   const stepSound = createSnowFootsteps();
-  const avatar = createPlayer(scene,contact => { footprints.stamp(contact,time); stepSound(contact); },light.cast);
+  const avatar = createPlayer(scene,contact => { footprints.stamp(contact,time); stepSound(audio,contact); },light.cast);
   const view = cameraView(0);
   const offset = new Vector3(view.offset.x,view.offset.y,view.offset.z);
   const offsetHorizontal = Math.hypot(offset.x, offset.z) / offset.length();
@@ -333,7 +340,7 @@ function start() {
       }
     }
   }
-  const playing = () => ready && !paused && game.phase === "playing";
+  const playing = () => ready && !paused && !platform?.paused && !document.hidden && game.phase === "playing";
   let parkActions: ParkAction[] = [];
   const interactButton=el<HTMLButtonElement>("park-interact");
   const interactLabel=interactButton.querySelector("span")!;
@@ -349,7 +356,7 @@ function start() {
   interactButton.onclick=interact;
   const input = controls(canvas,()=>{if(coop.connected)coop.reload=true;else game.reload();},()=>{if(coop.connected)coop.cycle=true;else game.cycleWeapon();},togglePause,interact,playing);
   function togglePause() {
-    if (!ready || game.phase !== "playing") return;
+    if (!ready || platform?.paused || game.phase !== "playing") return;
     if (coop.connected) { input.reset(); return; }
     paused = !paused;
     game.clearFireRequest();
@@ -360,6 +367,7 @@ function start() {
   let depletedUntil = 0;
   function screen() {
     const mode = paused ? "paused" : game.phase;
+    platform?.setPlaying(ready && mode === "playing");
     if (mode !== "playing") {
       depletedUntil = 0;
       updateMotor(0);
@@ -450,7 +458,7 @@ function start() {
   };
   action.onclick = () => {
     if (coop.connected) { if(game.phase==="lost" || game.phase==="won") {location.assign(location.pathname);} return; }
-    if (!ready) return;
+    if (!ready || platform?.paused) return;
     enableAudio();
     if (paused) { togglePause(); return; }
     if (game.phase === "lost" || game.phase === "won") {
@@ -475,10 +483,38 @@ function start() {
     }
   };
   el("pause").onclick = togglePause;
-  window.addEventListener("blur",()=>{ music.stop(); if (playing()) togglePause(); });
-  document.addEventListener("visibilitychange",()=>{
-    if (document.hidden) { music.stop(); if (playing()) togglePause(); }
-  });
+  if (platform) {
+    platform.onPauseChange = () => {
+      action.disabled = !ready || platform.paused;
+      if (platform.paused) {
+        input.reset();
+        game.clearFireRequest();
+        accumulator = 0;
+        updateMotor(0);
+        engines.stop();
+        voices.stop();
+        music.stop();
+        reloadAudio.stop(false);
+      }
+      syncPlatformAudio();
+    };
+    window.addEventListener("blur", () => {
+      input.reset();
+      game.clearFireRequest();
+      syncPlatformAudio();
+    });
+    window.addEventListener("focus", syncPlatformAudio);
+    document.addEventListener("visibilitychange", syncPlatformAudio);
+  } else {
+    function pauseOnBlur() {
+      music.stop();
+      if (ready && !paused && game.phase === "playing") togglePause();
+    }
+    window.addEventListener("blur", pauseOnBlur);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) pauseOnBlur();
+    });
+  }
   let aspect = 1;
   function resize() {
     engine.resize();
@@ -594,13 +630,15 @@ function start() {
   frame(0);
   scene.executeWhenReady(() => {
     ready = true;
-    action.disabled = false;
+    action.disabled = !!platform?.paused;
     screen();
     el("startup").hidden = true;
     main.hidden = false;
     resize();
+    platform?.ready();
   });
   engine.runRenderLoop(()=>{
+    if (ready && (platform?.paused || document.hidden)) return;
     const dt = Math.min(engine.getDeltaTime()/1000,.12);
     if (!paused && !document.hidden) time += dt;
     const keys = input.read();
@@ -812,5 +850,3 @@ function start() {
     scene.render();
   });
 }
-
-start();

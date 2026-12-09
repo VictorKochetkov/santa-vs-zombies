@@ -45,26 +45,10 @@ function snowCrunch(context: AudioContext, seed: number) {
 }
 
 export function createSnowFootsteps() {
-  let context: AudioContext | undefined;
   let clips: AudioBuffer[] = [];
   let previousClip = -1;
 
-  function unlock() {
-    if (typeof AudioContext === "undefined") return;
-    try {
-      context ??= new AudioContext();
-      if (context.state !== "running") void context.resume().catch(() => {});
-    } catch {
-      // The game can still run when audio hardware or playback is unavailable.
-    }
-  }
-
-  window.addEventListener("keydown", unlock, { capture: true });
-  window.addEventListener("pointerdown", unlock, { capture: true });
-  window.addEventListener("pointerup", unlock, { capture: true });
-
-  return (contact: Footfall) => {
-    const audio = context;
+  return (audio: AudioContext | undefined, contact: Footfall) => {
     if (!audio || audio.state !== "running" || document.hidden) return;
     if (!clips.length) clips = [91, 214, 627, 871, 1489, 2811].map(seed => snowCrunch(audio, seed));
     const index = (previousClip + 1 + Math.floor(Math.random() * (clips.length - 1))) % clips.length;
