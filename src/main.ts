@@ -107,6 +107,13 @@ export function start(platform?: YandexGames) {
   const drawMinimap = createMinimap(document.querySelector<HTMLCanvasElement>("#minimap")!);
   const renderedPlayer = {...game.player};
   let paused = false, ready = false, best = readRecord(), time = 0, accumulator = 0;
+  function saveImprovedRecord() {
+    if (game.kills <= best) return;
+    const stored = readRecord();
+    best = Math.max(game.kills, stored);
+    if (best === stored) return;
+    try { localStorage.setItem(recordKey, String(best)); } catch { /* Record remains available for this session. */ }
+  }
   let motor: OscillatorNode | undefined;
   function updateMotor(spin: number) {
     if (!audio || audio.state !== "running" || !spin) {
@@ -384,10 +391,6 @@ export function start(platform?: YandexGames) {
     heroStatus.hidden = mode !== "playing";
     el("pause").hidden = mode !== "playing";
     if (mode === "lost" || mode === "won") {
-      if (game.kills > best) {
-        best = game.kills;
-        try { localStorage.setItem(recordKey,String(best)); } catch { /* Record remains available for this session. */ }
-      }
       el("headline").textContent = mode === "won" ? tr("Победа! Все волны отбиты", "Victory! You survived every wave") : tr("Игра окончена", "Game over");
       el("description").textContent = tr("Время игры · ", "Time survived · ") + clock(game.elapsed) + tr(" · Зомби побеждено: ", " · Zombies defeated: ") + game.kills;
     } else if (mode === "paused") {
@@ -418,6 +421,7 @@ export function start(platform?: YandexGames) {
       const before=game.phase;
       Object.assign(previousStep,game.player);
       coop.apply(game,state);
+      saveImprovedRecord();
       if (before === "ready" && game.phase === "playing") {
         Object.assign(previousStep,game.player); Object.assign(renderedPlayer,game.player); frame(0);
       }
@@ -700,6 +704,7 @@ export function start(platform?: YandexGames) {
         const aim = point ? Math.atan2(point.x-game.player.x, point.z-game.player.z) : undefined;
         const inserted = game.shellsInserted;
         const fired = game.step(1/60,{move,aim,fire:keys.fire,trace});
+        saveImprovedRecord();
         if (fired?.depletedWeapon) {
           depletedName = weapons[fired.depletedWeapon].name;
           depletedUntil = game.elapsed + 1.8;
