@@ -16,7 +16,7 @@ export function cameraView(angle: number) {
 export type CameraView = ReturnType<typeof cameraView>;
 
 export function cameraFrame(aspect: number) {
-  const zoom = 1.55;
+  const zoom = 1.83;
   const frameScale = 3;
   const halfHeight = frameScale * Math.max(4, 4.4 / aspect) / zoom;
   return { halfHeight, halfWidth: halfHeight * aspect };

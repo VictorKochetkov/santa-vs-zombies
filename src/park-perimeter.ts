@@ -1,6 +1,6 @@
 import { chunkSize, type ChunkCoordinate, type Point } from "./world.ts";
 
-export const outerParkCell = 5;
+export const outerParkCell = 1;
 export const parkHalfSize = (outerParkCell + .5) * chunkSize;
 export const outsidePark = (cell:ChunkCoordinate) => Math.max(Math.abs(cell.x),Math.abs(cell.z)) > outerParkCell;
 export const insideFence = (p:Point) => Math.max(Math.abs(p.x),Math.abs(p.z)) <= parkHalfSize - .32;

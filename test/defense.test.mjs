@@ -200,20 +200,20 @@ test("idle groups wander near their site, can be bypassed and wake together only
   const pack = match.zombies.filter(z => z.restingGroup === key);
   assert.ok(pack.length === 2 || pack.length === 3);
   const initial = pack.map(z => [z.x,z.z,z.facing]);
-  const closest = pack.reduce((a,b) => a.x < b.x ? a : b);
+  const closest = pack.reduce((a,b) => a.x > b.x ? a : b);
   for (let frame=0;frame<180;frame++) {
-    match.player.x = closest.x - 6;
+    match.player.x = closest.x + 6;
     match.player.z = closest.z + 6 - frame/15;
     match.step(1/60, standing);
   }
   assert.ok(pack.every((z,i) => z.restingGroup === key && Math.hypot(z.x-initial[i][0],z.z-initial[i][1]) < 2.3));
   assert.ok(pack.some((z,i) => Math.hypot(z.x-initial[i][0],z.z-initial[i][1]) > .1));
-  match.player.x = closest.x - 4.9;
+  match.player.x = closest.x + 4.9;
   match.player.z = closest.z;
   match.step(1/60,standing);
   assert.ok(pack.every(z => z.restingGroup === undefined));
   assert.ok(match.zombies.some(z => z.restingGroup !== undefined));
-  match.player.x -= 8;
+  match.player.x += 8;
   for (let frame=0;frame<60;frame++) match.step(1/60, standing);
   assert.ok(pack.every((z,i) => Math.hypot(z.x-initial[i][0],z.z-initial[i][1]) > .1));
 });
@@ -297,7 +297,7 @@ test("field weapons equip on contact and keep their own magazines when cycled", 
   Object.assign(match.player, { x:match.weaponDrop.x, z:match.weaponDrop.z });
   match.step(1/60,standing);
   assert.equal(match.weapon,"mp5");
-  assert.equal(match.ammo,30);
+  assert.equal(match.ammo,35);
   for (const id of ["ak","pistol","mp5"]) {
     match.cycleWeapon();
     assert.equal(match.weapon,id);
@@ -316,7 +316,7 @@ test("field weapons equip on contact and keep their own magazines when cycled", 
 test("profession-specific drops can be collected once", async () => {
   const { zombieProfession, zombieVariation } = await import("../src/zombie-variation.ts");
   const outcomes = new Map();
-  const doctorDrops = new Set();
+  const medkitDrops = new Set();
   for (let id = 100; id < 280; id++) {
     for (const kind of ["runner", "walker", "brute"]) {
       const match = game();
@@ -327,7 +327,7 @@ test("profession-specific drops can be collected once", async () => {
       match.step(.15, {...standing, aim:0, fire:true});
       assert.equal(target.health, 0);
       const [kit] = match.droppedMedkits;
-      if (profession === "doctor") doctorDrops.add(!!kit);
+      if (kind === "walker" && !profession && zombieVariation(id, match.crowdSeed).uniform) medkitDrops.add(!!kit);
       else assert.equal(kit, undefined);
       if (kit) {
         match.health = 96;
@@ -357,9 +357,9 @@ test("profession-specific drops can be collected once", async () => {
       }
     }
   }
-  assert.deepEqual(doctorDrops, new Set([true,false]));
+  assert.deepEqual(medkitDrops, new Set([true,false]));
   for (const profession of ["police","soldier","swat"]) assert.deepEqual(outcomes.get(profession), new Set([true,false]));
-  for (const other of [undefined,"chef","doctor","firefighter","hockeyPlayer"]) assert.deepEqual(outcomes.get(other), new Set([false]));
+  for (const other of [undefined,"chef","firefighter","hockeyPlayer"]) assert.deepEqual(outcomes.get(other), new Set([false]));
 });
 
 test("shot spread follows actual travel and settles after braking", () => {
@@ -385,6 +385,14 @@ test("shot spread follows actual travel and settles after braking", () => {
   assert.ok(settling[0] > 0 && settling[0] < yaw);
   for (let i=0; i<40; i++) match.step(1/60, standing);
   assert.deepEqual(fire(standing), [0,0]);
+});
+
+test("MPX fires 14 rounds in the first second at 60 Hz", () => {
+  const match = game();
+  match.weaponDrop = {...match.player, weapon:"mp5"};
+  match.step(1/60,standing);
+  for (let frame=0; frame<60; frame++) match.step(1/60,{...standing,fire:true});
+  assert.equal(match.ammo,21);
 });
 
 test("each weapon builds burst spread and settles during a pause", () => {
@@ -534,6 +542,7 @@ test("armed zombies telegraph infrequent shots that can miss or hit cover", () =
 test("Santa keeps his running speed after sustained movement", () => {
   const match = new Defense(()=>true,()=>.5,()=>false);
   match.start();
+  match.player = {x:-30,z:6};
   const run = {move:{x:1,z:0},fire:false};
   for(let i=0;i<60;i++) match.step(1/60,run);
   const start = match.player.x;

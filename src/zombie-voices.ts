@@ -1,3 +1,4 @@
+import { rushWarning } from "./zombie-hunt";
 import type { Zombie } from "./defense";
 import { randomGenerator, type Point } from "./world.ts";
 
@@ -143,6 +144,8 @@ export function createZombieVoices() {
     source.start();
     return source;
   }
+  const warned = new WeakSet<Zombie>();
+  let warningClip: AudioBuffer | undefined;
   let previous: Zombie | undefined;
   let wait = 0;
   return {
@@ -165,11 +168,21 @@ export function createZombieVoices() {
     },
     update(audio: AudioContext | undefined, dt: number, zombies: Zombie[], listener: Point, right: Point) {
       if (audio?.state !== "running" || document.hidden) return;
+      for (const z of zombies) {
+        const warning = z.rush!==undefined && z.rush<rushWarning || z.rising!==undefined && z.rising>0 && z.rising<.29;
+        if (!warning) { warned.delete(z); continue; }
+        if (warned.has(z) || Math.hypot(z.x-listener.x,z.z-listener.z)>12) continue;
+        warned.add(z);
+        warningClip ??= growl(audio,"runner",0);
+        play(audio,warningClip,z.rising ? .68 : 1.08,.5,z,listener,right);
+        wait=Math.max(wait,.5);
+      }
       wait -= dt;
       if (wait > 0) return;
       let speaker: Zombie | undefined;
       let best = Infinity;
       for (const zombie of zombies) {
+        if (zombie.rising!==undefined || zombie.reel?.downUntil || zombie.rush!==undefined) continue;
         const distance = Math.hypot(zombie.x - listener.x, zombie.z - listener.z);
         const priority = distance + (zombie === previous ? 5 : 0);
         if (distance < 22 && priority < best) { speaker = zombie; best = priority; }

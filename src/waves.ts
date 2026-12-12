@@ -6,10 +6,12 @@ export const finalWave = 20;
 
 function packCounts(wave: number) {
   const completed = wave - 1;
-  const strength = completed + Math.floor(completed ** 2 / 12);
+  // After the two introductory waves, grow faster until the late-game curve catches up.
+  const strength = Math.max(2 * completed - 1, completed + Math.floor(completed ** 2 / 12));
   return {
     scouts: 2,
-    walkers: Math.floor(strength / 3),
+    // Five extra walkers across waves 7–19 bring the campaign to 1,000.
+    walkers: Math.floor(strength / 3) + Number(wave >= 7 && (wave - 7) % 3 === 0),
     main: wave <= 3 ? 1 + strength : 2 + strength,
     runners: wave === 1 ? 0 : wave <= 3 ? 1 : 2,
     flank: wave >= 3 ? 1 + Math.floor(strength / 2) : 0,
@@ -57,8 +59,13 @@ export class Waves {
 
   get remainingArrivals() { return this.pending + laterArrivals[this.number]; }
 
+  // Ramp up over waves 3–6 without shortening the breaks between waves.
+  private get ramp() { return Math.min(4, Math.max(0, this.number - 2)); }
+  private get intervalScale() { return 1 - .08 * this.ramp; }
+  get pursuitLimit() { return Math.min(18, 7 + this.number + Math.floor(1.5 * this.ramp)); }
+
   get breakSeconds() {
-    if (this.number > 0 && this.number < finalWave && this.pending === 0) return Math.ceil(this.wait);
+    if (this.number > 0 && this.number < finalWave && this.index === this.packs.length) return Math.ceil(this.wait);
   }
 
   get finished() { return this.number === finalWave && this.index === this.packs.length; }
@@ -68,6 +75,8 @@ export class Waves {
     this.number++;
     const random = this.random;
     const counts = packCounts(this.number);
+    // Blocked entries join the next wave at normal spacing, never in a burst.
+    if (this.index === this.packs.length) counts.stragglers += this.pending;
     const formation = waveFormation(this.number);
     const moving = Math.hypot(move.x, move.z) > .3;
     this.heading = moving ? Math.atan2(move.x, move.z) + (random() - .5) * 2.4 : random() * Math.PI * 2;
@@ -100,12 +109,12 @@ export class Waves {
     const pack = this.packs[this.index];
     this.entrance = undefined;
     this.remaining = pack.count;
-    this.wait = pack.delay * (.86 + this.random() * .28);
+    this.wait = pack.delay * this.intervalScale * (.86 + this.random() * .28);
   }
 
   next(dt: number, player: Point, move: Point, room: boolean, canEnter: (p: Point) => boolean) {
     if (this.finished) return;
-    if (this.pending > 0 && !room) return;
+    if (this.index < this.packs.length && !room) return;
     this.wait -= dt;
     if (this.wait > 0) return;
     if (this.index === this.packs.length) {
@@ -141,9 +150,12 @@ export class Waves {
       }
     }
 
-    // Missed arrivals never accumulate into a burst after a crowded or blocked approach.
-    this.pending--;
-    if (--this.remaining > 0) this.wait = pack.spacing * (.7 + this.random() * .6);
+    if (arrival) this.pending--;
+    else if (this.number === finalWave) {
+      this.wait = .25;
+      return;
+    }
+    if (--this.remaining > 0) this.wait = Math.max(.25, pack.spacing * this.intervalScale) * (.7 + this.random() * .6);
     else if (++this.index < this.packs.length) this.startPack();
     else this.wait = this.rest;
     return arrival;

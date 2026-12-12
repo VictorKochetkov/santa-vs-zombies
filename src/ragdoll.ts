@@ -11,6 +11,14 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
   limbs: Limb[], travel: Vector3, impact: Vector3, hitOffset: number, ground: (x: number, z: number) => number, zone: HitZone = {part:"body"}) {
   const particles: Particle[] = [];
   const links: Link[] = [];
+  const legs: {hip: Particle; knee: Particle; ankle: Particle; toe: Particle; thigh: number; shin: number; boot: number; side: number}[] = [];
+  // Travel may already include a recoil step. Soften fast movement and
+  // bound the combined whole-body velocity before applying joint motion.
+  const speed = travel.length();
+  const carried = speed <= 1 ? speed : 1 + .85 * Math.tanh((speed-1)/.85);
+  const momentum = travel.scale(speed ? carried/speed : 0);
+  impact.scaleAndAddToRef(.62, momentum);
+  if (momentum.lengthSquared() > 1.95 ** 2) momentum.normalize().scaleInPlace(1.95);
   const segments: { node: TransformNode; start: Particle; end: Particle; axis: Vector3; orientation: Quaternion }[] = [];
 
   const hinges: { a: Particle; b: Particle; offset: Vector3; limit: number }[] = [];
@@ -20,7 +28,7 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
 
   function joint(node: TransformNode, radius: number, mass: number, kick = 0, tip = Vector3.Zero()) {
     const position = Vector3.TransformCoordinates(tip, node.computeWorldMatrix(true));
-    const previous = position.subtract(travel.scale(step)).subtractInPlace(impact.scale(kick * step));
+    const previous = position.subtract(momentum.scale(step)).subtractInPlace(impact.scale(kick * step));
     const particle = { position, previous, radius, inverseMass: 1 / mass, floor: 0 };
     particles.push(particle);
     return particle;
@@ -39,8 +47,8 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
   }
 
   const headHit = zone.part === "head";
-  const pelvis = joint(torso, .155, 4, headHit ? 0 : .45);
-  const neck = joint(head, .11, 2, headHit ? .12 : 1.45);
+  const pelvis = joint(torso, .155, 4, headHit ? 0 : .67);
+  const neck = joint(head, .11, 2, headHit ? .12 : 2.15);
   const crown = joint(head, .105, 1.3, headHit ? 3.8 : .65, new Vector3(0, .145, 0));
   pelvis.previous.y += .65 * step;
   const frame = [pelvis, neck];
@@ -58,7 +66,7 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
     if (legHit) hip.previous.y += 1.15 * step;
     const ankle = joint(limb.ankle, .08, 1);
     const toe = joint(limb.ankle, .05, .6, 0, new Vector3(0, -.035, .14));
-    const shoulderKick = zone.part === "body" ? 1.8 + (i ? 1 : -1) * hitOffset
+    const shoulderKick = zone.part === "body" ? 2.45 + (i ? 1 : -1) * Math.max(-1,Math.min(1,hitOffset))
       : struck && zone.part === "shoulder" ? 3.4 : .42;
     const shoulder = joint(limb.shoulder, .095, 2, shoulderKick);
     const elbow = joint(limb.elbow, .06, .9, .18);
@@ -66,9 +74,10 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
     shoulders.push(shoulder);
     frame.push(shoulder, hip);
     const thighLength = link(hip, knee), shinLength = link(knee, ankle);
-    link(ankle, toe);
+    const boot = link(ankle, toe);
+    legs.push({hip,knee,ankle,toe,thigh:thighLength,shin:shinLength,boot,side:i ? 1 : -1});
     const armLength = link(shoulder, elbow), forearmLength = link(elbow, hand);
-    links.push({ a: hip, b: ankle, min: (thighLength + shinLength) * .45, max: Infinity },
+    links.push({ a: hip, b: ankle, min: (thighLength + shinLength) * .57, max: thighLength + shinLength },
       { a: shoulder, b: hand, min: (armLength + forearmLength) * .35, max: Infinity },
       { a: knee, b: toe, min: shinLength * .85, max: shinLength + .16 },
       { a: pelvis, b: elbow, min: .18, max: Infinity },
@@ -107,9 +116,72 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
     part.node.rotationQuaternion = part.orientation.clone();
   }
   let elapsed = 0, remainder = 0, stillTime = 0, sleeping = false;
-  let touchedSnow = false;
+  let touchedSnow = false, settling = 0;
 
   const startFrameInverse = Quaternion.Identity();
+  // Express the hinge in the moving pelvis frame, even after the chest lands.
+  // Positive pitch lifts the thigh in front of the body. The shin can only
+  // flex back from that direction, with a little play across the knee.
+  const legAxis = Vector3.Zero(), correction = Vector3.Zero();
+  function constrainBone(a: Particle, b: Particle, length: number, minPitch: number, maxPitch: number,
+    minSide: number, maxSide: number, stiffness: number) {
+    b.position.subtractToRef(a.position,legAxis);
+    let pitch = Math.atan2(Vector3.Dot(legAxis,forward),-Vector3.Dot(legAxis,up));
+    const middle = .5 * (minPitch + maxPitch);
+    if (pitch < middle-Math.PI) pitch += Math.PI*2;
+    else if (pitch > middle+Math.PI) pitch -= Math.PI*2;
+    const lateral = Vector3.Dot(legAxis,across)/length;
+    const angle = Math.max(minPitch,Math.min(maxPitch,pitch));
+    const side = Math.max(minSide,Math.min(maxSide,lateral));
+    if (angle!==pitch || side!==lateral) {
+      const span = length*Math.sqrt(1-side*side);
+      across.scaleToRef(side*length,correction);
+      up.scaleAndAddToRef(-span*Math.cos(angle),correction);
+      forward.scaleAndAddToRef(span*Math.sin(angle),correction);
+      correction.subtractInPlace(legAxis).scaleInPlace(stiffness/(a.inverseMass+b.inverseMass));
+      correction.scaleAndAddToRef(-a.inverseMass,a.position);
+      correction.scaleAndAddToRef(b.inverseMass,b.position);
+    }
+    return angle;
+  }
+  function separate(left: Particle, right: Particle, space: number) {
+    right.position.subtractToRef(left.position,legAxis);
+    const overlap = space - Vector3.Dot(legAxis,across);
+    if (overlap <= 0) return;
+    across.scaleAndAddToRef(-.34*overlap,left.position);
+    across.scaleAndAddToRef(.34*overlap,right.position);
+  }
+  function keepKneeForward(hip: Particle, knee: Particle, ankle: Particle) {
+    // If the boot is pinned against the ground, adjusting the shin alone
+    // cannot prevent the knee from passing through the hip-to-ankle line.
+    ankle.position.subtractToRef(hip.position,legAxis);
+    Vector3.CrossToRef(legAxis,across,correction).normalize();
+    knee.position.subtractToRef(hip.position,legAxis);
+    const extension = .008 - Vector3.Dot(legAxis,correction);
+    if (extension <= 0) return;
+    correction.scaleAndAddToRef(.68*extension,knee.position);
+    correction.scaleAndAddToRef(-.18*extension,hip.position);
+    correction.scaleAndAddToRef(-.4*extension,ankle.position);
+  }
+  function limitLegs() {
+    legs[1].hip.position.subtractToRef(legs[0].hip.position,across).normalize();
+    neck.position.subtractToRef(pelvis.position,up);
+    Vector3.CrossToRef(across,up,forward).normalize();
+    Vector3.CrossToRef(forward,across,up).normalize();
+    // A bent knee can rest on its side. Face down, the weight of the boot
+    // gradually unfolds the shin instead of leaving it pointing into the air.
+    const flexLimit = 1.65 - settling * (.39 + .91 * Math.abs(forward.y));
+    for (const {hip,knee,ankle,toe,thigh,shin,boot,side} of legs) {
+      const flex = constrainBone(hip,knee,thigh,-.38,1.57,side<0 ? -.58 : -.08,side<0 ? .08 : .58,.32);
+      const outward = Math.max(-.45,Math.min(.45,Vector3.Dot(legAxis,across)/thigh));
+      const lower = constrainBone(knee,ankle,shin,flex-flexLimit,flex-.025,outward-.15,outward+.15,.50);
+      constrainBone(ankle,toe,boot,lower+.73,lower+1.76,side<0 ? -.56 : -.18,side<0 ? .18 : .56,.45);
+      keepKneeForward(hip,knee,ankle);
+    }
+    separate(legs[0].knee,legs[1].knee,.135);
+    separate(legs[0].ankle,legs[1].ankle,.115);
+    separate(legs[0].toe,legs[1].toe,.105);
+  }
   function resistAirborneSwing() {
     // Resist sudden changes in limb angle relative to the moving torso. The
     // reference is renewed every step so knees and elbows can still give way.
@@ -147,7 +219,8 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
       p.position.y -= 9.81 * step * step;
       p.floor = ground(p.position.x, p.position.z) + p.radius;
     }
-    for (let pass = 0; pass < 8; pass++) {
+    const passes = settling < .25 ? 10 : 8;
+    for (let pass = 0; pass < passes; pass++) {
       for (const { a, b, min, max } of links) {
         b.position.subtractToRef(a.position, direction);
         const length = direction.length();
@@ -157,9 +230,10 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
         direction.scaleAndAddToRef(a.inverseMass, a.position);
         direction.scaleAndAddToRef(-b.inverseMass, b.position);
       }
-      if (!touchedSnow) resistAirborneSwing();
+      if (!touchedSnow && pass<6) resistAirborneSwing();
+      limitLegs();
       for (const p of particles) {
-        if (pass === 7) p.floor = ground(p.position.x, p.position.z) + p.radius;
+        if (pass === passes-1 || pass === passes-4) p.floor = ground(p.position.x, p.position.z) + p.radius;
         p.position.y = Math.max(p.floor, p.position.y);
       }
     }
@@ -170,7 +244,8 @@ export function createRagdoll(root: TransformNode, torso: TransformNode, head: T
       p.previous.y = p.position.y;
     }
     if (frame.some(p => p.position.y <= p.floor + .008)) touchedSnow = true;
-    stillTime = touchedSnow && fastest < (.075 * step) ** 2 ? stillTime + step : 0;
+    if (touchedSnow) settling = Math.min(1,settling+step/.68);
+    stillTime = settling===1 && fastest < (.075 * step) ** 2 ? stillTime + step : 0;
     sleeping = stillTime > .35;
   }
 

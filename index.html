@@ -85,14 +85,13 @@ body { margin: 0; background: #f3e7c9; }
   <noscript>Для запуска игры включи JavaScript. / Enable JavaScript to play.</noscript>
 </div>
 <main data-mode="ready" hidden>
-<canvas id="island" aria-label="Вечерний городской парк с Сантой и зомби" data-en-aria-label="Santa and zombies in the city park at dusk"></canvas>
-<canvas id="flurries" aria-hidden="true"></canvas><div class="edges"></div>
+<canvas id="island" aria-label="Ночной городской парк с зомби" data-en-aria-label="Zombies in the city park at night"></canvas>
+<div class="edges"></div>
 <div id="reticle" aria-hidden="true" hidden><span id="hit-marker"></span></div>
 <div id="zombie-health-bars"></div>
 <header><div class="brand"><i aria-hidden="true">❄</i><b>SANTA <small>VS</small> ZOMBIE</b></div>
 <button id="pause" aria-label="Пауза" data-en-aria-label="Pause" title="Пауза (Esc)" data-en-title="Pause (Esc)" hidden>Ⅱ</button></header>
 <section class="topstats" hidden><div class="victory-stat"><span data-en="Zombies left to defeat">Зомби до победы</span><strong id="remaining-to-win"></strong><progress id="victory-progress" value="0" aria-label="Прогресс до победы" data-en-aria-label="Progress towards victory"></progress></div><div><span data-en="Kills">Убито</span><strong id="kills">0</strong></div></section>
-<canvas id="minimap" width="240" height="240" role="img" aria-label="Миникарта парка: Санта и ближайшие зомби" data-en-aria-label="Park minimap showing Santa and nearby zombies"></canvas>
 <div class="damage"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
@@ -117,24 +116,29 @@ body { margin: 0; background: #f3e7c9; }
     </svg>
     <h1 id="headline">SANTA<br><em>VS</em> ZOMBIE</h1>
     <p id="description" data-en="Survive as long as you can in the snowy park. Start with a pistol and pick up weapons on the run.">Продержись в новогоднем парке как можно дольше. Начни с пистолетом и подбирай оружие на бегу.</p>
+    <div id="run-result" hidden></div>
     <button id="action" disabled><span id="action-text" data-en="Loading…">Загрузка…</span><b aria-hidden="true">→</b></button>
     <button id="coop-start" hidden disabled data-en="Play with friends">Играть с друзьями</button>
     <p id="coop-status" role="status"></p>
+    <button id="album-open" aria-haspopup="dialog" hidden></button>
     <p id="record" hidden></p>
   </div>
 </section>
+<dialog id="album" aria-labelledby="album-title"></dialog>
 <button id="invite" hidden data-en="Invite link">Ссылка для друзей</button>
+<span id="grenade-drop" class="ammo-pickup" data-en="Grenade +1" hidden>Граната +1</span>
 <span id="weapon-drop" hidden></span>
-<section id="hero-status" aria-label="Состояние Санты" data-en-aria-label="Santa’s status" hidden>
+<section id="hero-status" aria-label="Состояние персонажа" data-en-aria-label="Character status" hidden>
   <strong id="ammo-warning" role="status" hidden></strong>
   <span id="weapon">
     <svg viewBox="0 0 56 26" role="img"><title id="hero-weapon-name" data-en="Glock">Глок</title><use id="hero-weapon-icon" href="#icon-pistol"/></svg>
     <span id="hero-ammo"><span id="loaded-rounds">8</span><span id="ammo-stock">/8 · ×3</span></span>
+    <span id="grenade-stock" aria-label="Гранаты" data-en-aria-label="Grenades" hidden></span>
     <progress id="reload-progress" max="1" value="0" aria-label="Ход перезарядки" data-en-aria-label="Reload progress" hidden></progress>
   </span>
   <progress id="hp" value="96" max="96" aria-label="Здоровье" data-en-aria-label="Health"></progress>
 </section>
 <button id="park-interact" hidden><kbd>E</kbd><span></span></button>
 <div class="touch"><div id="joystick" aria-label="Движение" data-en-aria-label="Move"><i id="stick"></i></div><button id="cycle-weapon" data-en="Switch weapon">Смена оружия</button><button id="fire" data-en="Fire">Огонь</button></div>
-<footer><span class="desktop-help"><kbd>WASD</kbd><span data-en=" Move · Mouse to aim · "> Бег Мышь — прицел </span><kbd data-en="LMB">ЛКМ</kbd><span data-en=" Fire · "> Огонь </span><kbd>R</kbd><span data-en=" Reload · "> Перезарядка </span><kbd>Q</kbd><span data-en=" Switch weapon"> Смена оружия</span></span><span class="touch-help" data-en="Move with the joystick · Tap the field to aim · Tap Fire to shoot">Джойстик — бег · Касание поля — прицел · «Огонь» — стрельба</span></footer>
+<footer><span class="desktop-help"><kbd>WASD</kbd><span data-en=" Move · Mouse to aim · "> Бег Мышь — прицел </span><kbd data-en="LMB">ЛКМ</kbd><span data-en=" Fire · "> Огонь </span><kbd>R</kbd><span data-en=" Reload · "> Перезарядка </span><kbd>Q</kbd><span data-en=" Switch weapon"> Смена оружия</span><kbd>G</kbd><span data-en=" Throw grenade"> Бросить гранату</span></span><span class="touch-help" data-en="Move with the joystick · Tap the field to aim · Tap Fire to shoot">Джойстик — бег · Касание поля — прицел · «Огонь» — стрельба</span></footer>
 </main><script type="module" src="/src/boot.ts"></script></body></html>

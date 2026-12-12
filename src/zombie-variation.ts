@@ -16,6 +16,13 @@ const strides = [
   { length: 1.14, lift: 1.28, width: .99, beat: .021, sway: 1.08, dip: .028, lean: -.042 },
 ];
 
+export function groundskeeperStyle(id: number, crowdSeed: number) {
+  const roll = chunkSeed(id, crowdSeed, 527);
+  // Keep the existing biters. Three fifths of the remaining third carry a shovel.
+  if (roll % 3 !== 0) return "biter";
+  return roll % 5 < 3 ? "shovel" : "empty";
+}
+
 export function zombieVariation(id: number, crowdSeed: number) {
   const random = randomGenerator(chunkSeed(id, crowdSeed, 703));
   const stride = strides[variantSlot(id, crowdSeed, 7793)];
@@ -38,13 +45,14 @@ export function zombieGun(profession: string | undefined, id: number, seed: numb
   if (profession === "soldier") return chunkSeed(id,seed,1687) % 3 === 0 ? "pistol" : "ak";
 }
 
+// The empty walker slot keeps the other uniforms and medkit carriers stable for each seed.
 const professions = {
-  runner: ["chef", "soldier"], walker: ["police", "doctor", "clown", "welder"], brute: ["firefighter", "hockeyPlayer", "bearMascot", "swat"],
+  runner: ["chef", "soldier"], walker: ["police", undefined, "clown", "welder"], brute: ["firefighter", "hockeyPlayer", "bearMascot", "swat"],
 } as const;
 
 const earlyBrutes = ["firefighter", "hockeyPlayer"] as const;
 const brutesWithMascot = [...earlyBrutes, "bearMascot"] as const;
-const earlyWalkers = ["police", "doctor", "clown"] as const;
+const earlyWalkers = ["police", undefined, "clown"] as const;
 
 export function zombieProfession(kind: ZombieKind, variation: ReturnType<typeof zombieVariation>, spawnWave = 1) {
   if (!variation.uniform || (kind === "brute" && spawnWave < 7)) return undefined;

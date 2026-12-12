@@ -1,8 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Waves } from "../src/waves.ts";
-import { randomGenerator } from "../src/world.ts";
-import { zombieProfession, zombieVariation } from "../src/zombie-variation.ts";
+import { chunkSeed, randomGenerator } from "../src/world.ts";
+import { groundskeeperStyle, zombieProfession, zombieVariation } from "../src/zombie-variation.ts";
+
+test("about one in five groundskeepers carries a shovel without changing who bites", () => {
+  let total = 0, shovels = 0;
+  for (const seed of [21, 4103, 872]) {
+    for (let id = 1; id <= 3000; id++) {
+      if (zombieProfession("walker", zombieVariation(id, seed), 14)) continue;
+      const style = groundskeeperStyle(id, seed);
+      assert.equal(style === "biter", chunkSeed(id, seed, 527) % 3 !== 0);
+      total++;
+      if (style === "shovel") shovels++;
+    }
+  }
+  assert.ok(Math.abs(shovels / total - .2) < .02);
+});
 
 test("appearance and stride survive recreating a model and mix independently", () => {
   const appearance = id => zombieVariation(id, 4103);
@@ -39,7 +53,7 @@ test("all costume choices recur for each uniformed zombie kind in actual wave or
     }
   }
   assert.deepEqual(seen.runner, new Set(["chef","soldier"]));
-  assert.deepEqual(seen.walker, new Set(["police","doctor","clown","welder"]));
+  assert.deepEqual(seen.walker, new Set(["police","clown","welder"]));
   assert.deepEqual(seen.brute, new Set(["firefighter","hockeyPlayer","bearMascot","swat"]));
 });
 

@@ -13,25 +13,30 @@ export const lampRow = -3.4;
 export function avenueBend(z: number) { return .82*Math.sin(z*.13) + .42*Math.sin(z*.061); }
 const fromGrid = (n: number) => Math.abs(n - Math.round(n / chunkSize)*chunkSize);
 
-// A staggered layout puts one square on every fifth crossing along either axis.
-export const plazaSpacing = 5;
+const zones = [
+  ["roundRink", "lot",   "carousel"],
+  ["rink",      "kiosk", "parking"],
+  ["trailer",   "plaza", "grove"],
+] as const;
+
+function zoneAt(cell: ChunkCoordinate) {
+  if (outsidePark(cell)) return;
+  return zones[cell.z + outerParkCell][cell.x + outerParkCell];
+}
+
 export const plazaOffset = 2.6;
 export const plazaRadius = 7.4;
 
 export function plazaCenter(cell: ChunkCoordinate): Point | undefined {
-  if (outsidePark(cell) || (cell.x - 2 * cell.z + 2) % plazaSpacing !== 0) return;
+  if (zoneAt(cell) !== "plaza") return;
   return {x: cell.x * chunkSize, z: cell.z * chunkSize + plazaOffset};
 }
 
-const districtPeriod = 6;
-const mod = (value: number, period: number) => ((value % period) + period) % period;
-
 export function parkDistrict(cell: ChunkCoordinate) {
-  if (outsidePark(cell)) return "forest";
-  if (plazaCenter(cell)) return "garden";
-  const x = mod(cell.x,districtPeriod), z = mod(cell.z,districtPeriod);
-  if (x === 0 && z === 5) return "lot";
-  return x >= 4 && z >= 1 && z <= 3 ? "woodland" : "garden";
+  const zone = zoneAt(cell);
+  if (!zone) return "forest";
+  if (zone === "lot") return "lot";
+  return zone === "trailer" || zone === "grove" ? "woodland" : "garden";
 }
 
 export function woodedCell(cell: ChunkCoordinate) {
@@ -54,13 +59,9 @@ export const rinkHalfWidth = 3.1;
 export const rinkHalfLength = 5.3;
 export const fixtureSearchRadius = 4;
 
-const siteKinds = ["kiosk", "parking", undefined, "rink", "roundRink", "kiosk", "rink"] as const;
-
 export function parkSite(cell: ChunkCoordinate): ParkSite | undefined {
-  if (plazaCenter(cell) || parkDistrict(cell) !== "garden") return;
-  const slot = ((cell.x + 2 * cell.z) % 7 + 7) % 7;
-  const kind = siteKinds[slot];
-  if (!kind) return;
+  const kind = zoneAt(cell);
+  if (kind !== "kiosk" && kind !== "parking" && kind !== "rink" && kind !== "roundRink") return;
   const side = (cell.x + cell.z) % 2 === 0 ? -1 : 1;
   return {kind, side, x: cell.x * chunkSize + side * 7.3, z: cell.z * chunkSize - 2.7};
 }
@@ -83,10 +84,8 @@ function siteEdge(x: number, z: number, site: ParkSite) {
   return Math.max(Math.abs(x - site.x) - halfX, Math.abs(z - site.z) - halfZ);
 }
 
-// Two concessions in the finite park. Both serving hatches face the nearby trail.
 function woodlandTrailer(cell: ChunkCoordinate): ParkFixture | undefined {
-  if (cell.x === -1 && cell.z === 1) return {kind:"hotdogTrailer", x:-chunkSize-8, z:chunkSize+1.5, side:-1};
-  if (cell.x === 5 && cell.z === -5) return {kind:"hotdogTrailer", x:5*chunkSize-3.5, z:-5*chunkSize-7.5, side:-1};
+  if (zoneAt(cell) === "trailer") return {kind:"hotdogTrailer", x:cell.x*chunkSize-8, z:cell.z*chunkSize+1.5, side:-1};
 }
 
 function trailerPad(x:number,z:number,site:Point) {
@@ -101,11 +100,10 @@ function smooth(value:number) {
   return t*t*(3-2*t);
 }
 function landscapeHeight(x:number,z:number) {
-  const period=districtPeriod*chunkSize;
-  const cx=Math.round(x/period)*period, cz=Math.round((z+chunkSize)/period)*period-chunkSize;
+  const cx=0, cz=-chunkSize;
   const edge=Math.max(Math.abs(x-cx)-lotHalfWidth,Math.abs(z-cz)-lotHalfLength);
   const natural=naturalHeight(x,z);
-  if(edge>=9 || plazaCenter({x:cx/chunkSize,z:cz/chunkSize})) return natural;
+  if(edge>=9) return natural;
   const flat=naturalHeight(cx,cz);
   return flat+(natural-flat)*smooth((edge-.65)/8.35);
 }
@@ -253,7 +251,7 @@ export function parkFixtures(cell: ChunkCoordinate): ParkFixture[] {
   const district=parkDistrict(cell);
   if (district === "woodland") {
     const grove: ParkFixture[] = [{kind:"berries",x:x-8.8,z:z-7.5,side}];
-    if (chunkSeed(cell.x,cell.z,311)%3 !== 0) {
+    if (zoneAt(cell) === "grove") {
       // Keep the family together on the same side of the winding trail.
       for (const bank of [side,-side]) {
         const buck = {kind:"reindeer" as const, x:x+bank*8.15, z:z-2.95, side:1};
@@ -291,6 +289,13 @@ export function parkFixtures(cell: ChunkCoordinate): ParkFixture[] {
     return fixtures;
   }
   const site = parkSite(cell);
+  // Single lights at the three central crossings, clear of the wooded trails.
+  // Keep the original pair first for the festoon and directional signs.
+  if (cell.z === 0) {
+    const bank = cell.x === 0 ? 1 : -1;
+    const crossing = z + crossOffset - sidePathWidth - 1;
+    fixtures.push({kind:"lamp", x:x + avenueBend(crossing) + bank*lampOffset, z:crossing, side:bank});
+  }
   return [
     ...fixtures,
     ...(site && chunkSeed(cell.x,cell.z,877)%3===0

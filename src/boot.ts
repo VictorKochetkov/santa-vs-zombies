@@ -22,7 +22,7 @@ async function boot() {
     return;
   }
   const { start } = await import("./main");
-  start(platform);
+  await start(platform);
 }
 
 void boot().catch(error => {

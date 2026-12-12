@@ -1,3 +1,4 @@
+import { parkModel } from "./park-models";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { CreateCylinderVertexData } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -13,6 +14,8 @@ export function carousel(center: Point, fixed: Batch, bulbs: Batch, root: Transf
   const {x,z} = center, floor = heightAt(x,z);
   fixed.add(platter,v(x,floor+.06,z),v(4.10,.33,4.10),"#4c605a");
   fixed.add(platter,v(x,floor+.22,z),v(3.92,.09,3.92),brass);
+  const model=parkModel("Carousel",root,v(x,floor,z));
+  if(model) return model;
   const ride = new Batch();
   ride.add(platter,v(0,.32,0),v(3.85,.18,3.85),"#9c4940");
   ride.add(platter,v(0,.42,0),v(3.73,.039,3.73),"#cdab7d");

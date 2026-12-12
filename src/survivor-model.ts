@@ -1,3 +1,4 @@
+import type { CastShadow } from "./winter-light";
 import { Bone } from "@babylonjs/core/Bones/bone";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -11,7 +12,7 @@ export const legLengths = { thigh: 0.415, shin: 0.405 };
 export const hipHeight = 0.895;
 export const ankleHeight = hipHeight - legLengths.thigh - legLengths.shin;
 
-export function createSurvivorModel(scene: Scene, root: TransformNode) {
+export function createSurvivorModel(scene: Scene, root: TransformNode, cast: CastShadow) {
   const skeleton = new Skeleton("survivor skeleton", "survivor", scene);
   function joint(name: string, parent: Joint | null, x: number, y: number, z: number): Joint {
     const node = new TransformNode(name, scene);
@@ -37,25 +38,48 @@ export function createSurvivorModel(scene: Scene, root: TransformNode) {
     const hip = joint("hip " + side, pelvis, x, hipHeight, 0);
     const knee = joint("knee " + side, hip, x, hipHeight - legLengths.thigh, 0);
     const ankle = joint("ankle " + side, knee, x, ankleHeight, 0);
-    return { side, hip, knee, ankle, shoulder, elbow, wrist };
+    const hem = joint("coat hem " + side, hip, x, hipHeight, 0);
+    return { side, hip, knee, ankle, shoulder, elbow, wrist, hem };
   });
   const outfit = new Outfit();
-  function bodySkin(y: number, angle: number): Skin {
-    if (y >= .89) return blend(pelvis, chest, (y - .90) / .32);
+  // The leading knee lifts the centre fold even when the legs cross during a strafe.
+  const frontFold = joint("coat front", pelvis, 0, hipHeight, 0);
+  function liftHem() {
+    let pitch = 0;
+    for (const {hip,knee,hem} of limbs) {
+      // Gather the cloth on deep knee bends so the raised boot clears the hem.
+      const bend = knee.node.rotationQuaternion!.w;
+      hem.node.scaling.y = 1 - .45 * Math.max(0, 1 - 2*bend*bend);
+      const {x,y,z,w} = hip.node.rotationQuaternion!;
+      // Project the rotated thigh axis onto the pelvis' sagittal plane.
+      pitch = Math.min(pitch, Math.atan2(2*(x*w+y*z), 1-2*(x*x+z*z)));
+    }
+    Quaternion.RotationAxisToRef(Vector3.RightReadOnly, pitch*.8, frontFold.node.rotationQuaternion!);
+  }
+  function bodySkin(y: number): Skin {
+    return blend(pelvis, chest, (y - .90) / .32);
+  }
+  function skirtSkin(y: number, angle: number): Skin {
+    if (y >= .89) return bodySkin(y);
     const side = Math.sin(angle);
     const leg = limbs[side < 0 ? 0 : 1];
-    return blend(pelvis, leg.hip, Math.min(.48,(.89 - y) * 2.4) * Math.min(1, Math.abs(side) * 2.4));
+    const drop = Math.min(1, (.89 - y) / .25);
+    const front = Math.cos(angle);
+    if (front > .8 && drop === 1) return blend(leg.hem, frontFold, (front-.8)*5);
+    // Leave clearance for the calf as the heel rises behind the knee.
+    const follow = 1 - .64 * Math.max(0, -front);
+    return blend(pelvis, leg.hem, drop * follow * Math.min(1, Math.abs(side)*4));
   }
   // The thick wool hangs from the shoulders and flares over the thighs; the belly sits above the waist belt.
   const shell: Section[] = [
-    [.51,.27,.198,.014],[.535,.285,.205,.013],[.64,.302,.216,.013],[.77,.317,.231,.018],
+    [.585,.337,.247,.005],[.615,.335,.244,.006],[.64,.33,.242,.008],[.77,.322,.235,.015],
     [.86,.316,.242,.031],[.91,.307,.234,.043],[.956,.308,.241,.052],
     [1.01,.332,.259,.062],[1.078,.352,.273,.067],[1.14,.344,.263,.059],
     [1.215,.32,.231,.041],[1.295,.29,.198,.017],[1.365,.264,.17,-.003],
     [1.415,.24,.14,-.012],[1.46,.172,.105,-.002],[1.49,.095,.083,.012],
   ];
   for (const [front,patch] of [[true,coatFront],[false,coatBack]] as const) {
-    outfit.panel(0,shell,bodySkin,"#dbccca",patch,{
+    outfit.panel(0,shell,skirtSkin,"#ffe1db",patch,{
       start:front ? -Math.PI/2 : Math.PI/2,span:Math.PI,sides:42,wrinkles:.026,planarUV:true,
     });
   }
@@ -66,6 +90,13 @@ export function createSurvivorModel(scene: Scene, root: TransformNode) {
   }
   for (const [y,z] of [[.908,.295],[.951,.303]]) {
     outfit.panel(0,[[y-.004,.044,.007,z],[y+.004,.044,.007,z]],bodySkin,"#c0a376",plain,{boxiness:.26});
+  }
+  // Rolled sheepskin with a recessed seam along the skirt.
+  // Two open panels share the coat seams. A closed end cap would span both legs.
+  for (const start of [-Math.PI/2, Math.PI/2]) {
+    outfit.panel(0,[[.567,.332,.242,.005],[.583,.353,.263,.005],[.615,.355,.264,.006],
+      [.635,.348,.257,.006],[.64,.333,.24,.006]],skirtSkin,"#e2dace",fleece,
+      {start,span:Math.PI,sides:42,wrinkles:.026});
   }
   // Leather dispatch bag and shoulder strap follow the surface of the same animated coat.
   for (const side of [-1,1]) {
@@ -129,11 +160,11 @@ export function createSurvivorModel(scene: Scene, root: TransformNode) {
   outfit.panel(0,[[1.68,.128,.124,.004],[1.704,.143,.143,-.002],[1.749,.143,.144,-.006],
     [1.785,.135,.134,-.018,.009],[1.815,.121,.113,-.033,.029],
     [1.839,.096,.091,-.047,.057],[1.853,.060,.063,-.061,.080],
-    [1.854,.027,.039,-.072,.106]],head,"#bfa0a4",velvet,{sides:36,wrinkles:.033});
+    [1.854,.027,.039,-.072,.106]],head,"#f6c6c2",velvet,{sides:36,wrinkles:.033});
   outfit.panel(0,[[1.724,.014,.022,-.088,.167],[1.751,.029,.03,-.088,.164],
     [1.793,.040,.043,-.085,.152],[1.827,.049,.049,-.078,.135],
     [1.852,.044,.044,-.071,.110],[1.858,.02,.025,-.070,.100]],
-    head,"#baa0a0",velvet,{sides:28,wrinkles:.035});
+    head,"#edbcb5",velvet,{sides:28,wrinkles:.035});
   outfit.panel(.167,[[1.689,.009,.009,-.088],[1.697,.026,.025,-.088],[1.717,.03,.029,-.088],
     [1.734,.024,.024,-.088],[1.742,.009,.012,-.088]],head,"#d1cebf",fleece,{wrinkles:.055});
   outfit.panel(0,[[1.685,.132,.131,.004],[1.692,.145,.145,.003],[1.705,.151,.152,.001],
@@ -141,8 +172,7 @@ export function createSurvivorModel(scene: Scene, root: TransformNode) {
     head,"#d4d0c4",fleece,{sides:36,wrinkles:.018});
 
   const coatWool: Patch = [.700,.148,.795,.352];
-  for (const { side, shoulder, elbow, wrist, hip, knee, ankle } of limbs) {
-    const x = side * .132;
+  for (const { side, shoulder, elbow, wrist } of limbs) {
     const armSkin = (y: number) => y < .935 ? blend(wrist, elbow, (y - .86) / .075)
       : y < 1.30 ? blend(elbow, shoulder, (y - 1.045) / .133) : blend(shoulder, chest, (y - 1.36) / .12);
     const sleeve: Section[] = [[.873,.056,.055,.009,side*.252],[.907,.064,.071,.009,side*.252],
@@ -150,36 +180,52 @@ export function createSurvivorModel(scene: Scene, root: TransformNode) {
       [1.084,.07,.077,-.002,side*.249],[1.111,.079,.086,-.013,side*.248],[1.148,.074,.080,-.008,side*.244],
       [1.244,.091,.098,-.004,side*.231],[1.332,.096,.100,-.001,side*.218],
       [1.385,.088,.088,0,side*.202],[1.427,.053,.058,0,side*.184],[1.437,.018,.022,0,side*.177]];
-    outfit.panel(0, sleeve, armSkin, "#dfd2ce", coatWool, { wrinkles:.07 });
+    outfit.panel(0, sleeve, armSkin, "#ffe4de", coatWool, { wrinkles:.07 });
     outfit.panel(side*.252,[[.856,.058,.057,.011],[.866,.075,.074,.01],[.894,.080,.083,.01],
       [.926,.083,.088,.009],[.953,.080,.083,.008],[.962,.069,.075,.008]],
       armSkin,fur,fleece,{sides:24,wrinkles:.06,frayedHem:.009});
-    outfit.panel(side*.252, [[.737,.015,.025,.036],[.753,.041,.045,.032],[.796,.052,.05,.024],
-      [.837,.055,.052,.017],[.876,.047,.046,.008],[.895,.044,.045,.006]], wrist, "#6b594a", cloth);
-    outfit.panel(side*.224, [[.786,.014,.018,.070],[.815,.025,.024,.064],[.85,.024,.022,.045]], wrist, "#705b48", cloth);
+  }
 
-    const trouserSkin = (y: number) => y > .79 ? blend(hip, pelvis, (y - .80) / .16)
-      : blend(knee, hip, (y - .41) / .15);
-    outfit.panel(x, [[.173,.063,.071,-.003],[.206,.082,.086,-.009],[.239,.075,.077,-.009],[.263,.084,.085,-.011],
-      [.32,.078,.083,-.008],[.402,.079,.083,.002],[.449,.081,.081,.010],[.475,.087,.09,.016],
-      [.51,.086,.093,.017],[.55,.085,.090,.006],[.64,.121,.121,-.005],
-      [.735,.126,.118,-.007],[.772,.119,.110,-.005],[.809,.062,.060,-.004]], trouserSkin, "#6b6859", cloth, {wrinkles:.06});
-    // A broad flat outsole and a sloping vamp give the boot a heel and a toe box.
-    outfit.panel(x, [[.003,.061,.134,.037],[.012,.079,.15,.043],[.034,.081,.151,.043],[.043,.08,.148,.043]],
-      ankle, "#37352f", plain, { boxiness:.64 });
-    outfit.panel(x, [[.038,.079,.150,.043],[.06,.081,.148,.043],[.079,.077,.140,.038],[.102,.074,.111,.014],
-      [.125,.071,.084,-.010],[.178,.068,.071,-.019],[.223,.066,.070,-.017],[.232,.063,.068,-.017]],
-      ankle, "#645047", cloth, { boxiness:.74 });
-    for (const y of [.115,.142,.169]) {
-      const z = .057 + Math.max(0, .175-y) * .46;
-      for (const side of [-1, 1]) {
-        outfit.panel(x, [[y,.007,.006,z,side*.045], [y+.012,.007,.006,z+.016,0],
-          [y+.023,.006,.005,z-.005,-side*.044]], ankle, "#90785c", plain, { sides: 7 });
+  function lowerBodyAndGloves(outfit: Outfit) {
+    for (const {side,wrist,hip,knee,ankle} of limbs) {
+      const x = side * .132;
+      outfit.panel(side*.252, [[.737,.015,.025,.036],[.753,.041,.045,.032],[.796,.052,.05,.024],
+        [.837,.055,.052,.017],[.876,.047,.046,.008],[.895,.044,.045,.006]], wrist, "#6b594a", cloth);
+      outfit.panel(side*.224, [[.786,.014,.018,.070],[.815,.025,.024,.064],[.85,.024,.022,.045]], wrist, "#705b48", cloth);
+
+      // Taper the hidden end inside the coat rather than modelling the entire covered thigh.
+      const trouserSkin = (y: number) => blend(knee, hip, (y - .41) / .15);
+      const trousers: Section[] = [[.173,.063,.071,-.003],[.206,.082,.086,-.009],[.239,.075,.077,-.009],[.263,.084,.085,-.011],
+        [.32,.078,.083,-.008],[.402,.079,.083,.002],[.449,.081,.081,.010],[.475,.087,.09,.016],
+        [.51,.086,.093,.017],[.55,.085,.090,.006]];
+      trousers.push([.604,.084,.089],[.665,.058,.061]);
+      outfit.panel(x, trousers, trouserSkin, "#6b6859", cloth, {wrinkles:.06});
+      // A broad flat outsole and a sloping vamp give the boot a heel and a toe box.
+      outfit.panel(x, [[.003,.061,.134,.037],[.012,.079,.15,.043],[.034,.081,.151,.043],[.043,.08,.148,.043]],
+        ankle, "#37352f", plain, { boxiness:.64 });
+      const bootSkin = (y: number) => blend(ankle, knee, (y - ankleHeight) / .095);
+      outfit.panel(x, [[.038,.079,.150,.043],[.06,.081,.148,.043],[.079,.077,.140,.038],[.102,.074,.111,.014],
+        [.125,.071,.084,-.010],[.178,.068,.071,-.019],[.223,.066,.070,-.017],[.232,.063,.068,-.017]],
+        bootSkin, "#645047", cloth, { boxiness:.74 });
+      for (const y of [.115,.142,.169]) {
+        const z = .057 + Math.max(0, .175-y) * .46;
+        for (const side of [-1, 1]) {
+          outfit.panel(x, [[y,.007,.006,z,side*.045], [y+.012,.007,.006,z+.016,0],
+            [y+.023,.006,.005,z-.005,-side*.044]], bootSkin, "#90785c", plain, { sides: 7 });
+        }
       }
     }
   }
-  const mesh = outfit.build("Santa", scene, characterMaterial(scene));
-  mesh.parent = root;
-  mesh.skeleton = skeleton;
-  return { pelvis, chest, head, pack, limbs, mesh };
+
+  const surface = characterMaterial(scene);
+  lowerBodyAndGloves(outfit);
+  const santa = outfit.build("Santa", scene, surface);
+  santa.parent = root;
+  santa.skeleton = skeleton;
+  cast(santa);
+  root.onDisposeObservable.addOnce(() => {
+    skeleton.dispose();
+    surface.dispose(false,true);
+  });
+  return { pelvis, chest, head, pack, limbs, liftHem };
 }

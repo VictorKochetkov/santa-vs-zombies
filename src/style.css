@@ -1,6 +1,6 @@
 :root{color-scheme:dark;font-family:"Barlow","Helvetica Neue",Arial,sans-serif;color:#fff4db;background:#20313b}
 *{box-sizing:border-box}body{margin:0}main{height:100dvh;width:100%;overflow:hidden;position:relative;isolation:isolate;touch-action:none;user-select:none;--edge:clamp(16px,3vw,48px)}
-canvas,.edges,.damage{position:absolute;inset:0;width:100%;height:100%}#island{outline:none;cursor:crosshair}#flurries,.edges,.damage{pointer-events:none}
+canvas,.edges,.damage{position:absolute;inset:0;width:100%;height:100%}#island{outline:none;cursor:crosshair}.edges,.damage{pointer-events:none}
 .edges{background:linear-gradient(180deg,#0d192858,transparent 23%,transparent 73%,#102334a6)}main:not([data-mode="playing"]) .edges{background:linear-gradient(90deg,#0d202ff0 0%,#102332d6 23%,#13293955 53%,transparent 77%),linear-gradient(0deg,#112331a3,transparent 26%)}
 button{font:inherit;color:inherit;cursor:pointer;touch-action:none}button:focus-visible{outline:3px solid #ffc95d;outline-offset:3px}[hidden]{display:none!important}
 header{position:absolute;inset:var(--edge) var(--edge) auto;display:flex;justify-content:space-between;align-items:center;pointer-events:none}header button{pointer-events:auto}
@@ -267,7 +267,7 @@ kbd { border: 1px solid #cfbea0; background: var(--paper); color: var(--ink); }
 #weapon-drop { border: 1px solid var(--ink); border-left: 4px solid var(--red); }
 #weapon { background: var(--ink); padding: 2px 5px 2px 0; gap: 5px; font-family: var(--type); }
 #weapon svg { width: 31px; padding: 0 3px; border-right: 1px dashed #cbbd9e; }
-#loaded-rounds { font-weight: bold; font-size: 13px; }
+#loaded-rounds { font-weight: bold; font-size: 9px; }
 #loaded-rounds.low { color: #ffd18e; }
 #hp,#reload-progress { border: 1px solid var(--ink); background: #453b31; }
 #hp::-webkit-progress-bar,#reload-progress::-webkit-progress-bar { background: #453b31; }
@@ -291,14 +291,6 @@ kbd { border: 1px solid var(--ink); background: var(--ink); color: var(--paper);
 .ammo-pickup { position: absolute; transform: translate(-50%, -100%); pointer-events: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; padding: 2px 5px; background: #182b25ed; color: #fff2cc; border-bottom: 2px solid #c5cb7d; font: 650 11px/1.2 ui-monospace, monospace; }
 .ammo-pickup svg { width: 25px; height: 13px; fill: currentColor; }
 
-#minimap {
-  inset: calc(var(--edge) + 52px) var(--edge) auto auto;
-  width: clamp(84px, 13vmin, 140px); height: auto; aspect-ratio: 1;
-  border-radius: 50%; border: 2px solid #e8dfc7; background: #233e38;
-  box-shadow: 0 2px 6px #101e2080; pointer-events: none;
-}
-main:not([data-mode="playing"]) #minimap { display: none; }
-
 @media (max-width: 720px) {
   .topstats { top: calc(var(--edge) + 52px); }
   .topstats>div { gap: 4px; }
@@ -306,7 +298,7 @@ main:not([data-mode="playing"]) #minimap { display: none; }
 
 .topstats .victory-stat {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: max-content max-content;
   gap: 3px 6px;
 }
 #victory-progress {
@@ -320,7 +312,7 @@ main:not([data-mode="playing"]) #minimap { display: none; }
 #victory-progress::-moz-progress-bar { background: #286a51; }
 
 main[data-mode="ready"] { background: var(--paper); }
-main[data-mode="ready"] :is(#island, #flurries, .edges, .postmark) { visibility: hidden; }
+main[data-mode="ready"] :is(#island, .edges, .postmark) { visibility: hidden; }
 main[data-mode="ready"] .postmark { display: none; }
 .menu-cover { display: none; }
 main[data-mode="ready"] .brief {
@@ -352,4 +344,58 @@ main[data-mode="ready"] .menu-cover {
     width: min(440px, calc(100% - 2 * var(--edge)));
   }
   main[data-mode="ready"] .menu-cover { width: min(100%, 60dvh); }
+}
+
+/* Keep the playfield clear and reserve stronger colours for urgent states. */
+main[data-mode="playing"] .edges {
+  background: radial-gradient(ellipse at 50% 48%, transparent 39%, #06122238 73%, #030b18a8 110%);
+}
+main[data-mode="playing"] .brand { display: none; }
+main[data-mode="playing"] #pause {
+  border: 1px solid #eef4fa42; background: #09142166; box-shadow: none; color: #edf2f5ce;
+}
+main[data-mode="playing"] .topstats {
+  background: #08131e99; border: 0; box-shadow: none; padding: 2px 5px; border-radius: 3px;
+}
+main[data-mode="playing"] .topstats span {
+  font: 500 9px/1.2 system-ui,sans-serif; color: #d2dce4;
+}
+main[data-mode="playing"] .topstats strong {
+  font: 600 11px/1.2 ui-monospace,monospace; background: none; padding: 0; color: #fff;
+}
+main[data-mode="playing"] #victory-progress { height: 2px; opacity: .62; }
+#hero-status {
+  padding: 1px 2px; border-radius: 2px;
+  background: #08131ead; opacity: .84; transition: opacity .16s;
+}
+#hero-status:is(.critical,.alert) { opacity: 1; }
+#weapon {
+  background: none; color: #edf3f6; margin-bottom: 1px; padding: 0; gap: 2px;
+  font: 600 8px/10px system-ui,sans-serif; font-variant-numeric: tabular-nums;
+}
+#weapon svg { width: 15px; height: 10px; padding: 0; fill: #d5dfe7; border: 0; }
+#reload-progress { width: 42px; height: 4px; }
+#ammo-stock { color: #bcc9d3; }
+#hp { height: 2px; border: 0; --fill: #a3bdb0; }
+#grenade-stock { color: #ffdc9b; padding-left: 5px; border-left: 1px solid #ffffff40; white-space: nowrap; }
+#grenade-drop { color: #ffdc9b; }
+#hero-status.critical #hp { --fill: #ff7964; }
+#hp::-webkit-progress-bar { background: #ffffff29; }
+#hp::-webkit-progress-value { background: var(--fill); }
+#hp::-moz-progress-bar { background: var(--fill); }
+#ammo-warning { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+#zombie-health-bars > progress { height: 3px; border: 0; opacity: .85; }
+.ammo-pickup,#weapon-drop {
+  padding: 1px 3px; gap: 2px; border: none; border-radius: 3px; box-shadow: none;
+  background: #09152299; color: #e1e8ed; font: 500 9px/1.2 system-ui,sans-serif;
+}
+.ammo-pickup svg { width: 15px; height: 9px; }
+@media (max-width: 720px) {
+  main[data-mode="playing"] .topstats { top: calc(var(--edge) + 68px); }
+}
+@media (pointer: coarse), (max-width: 650px) {
+  main[data-mode="playing"] :is(#joystick,#fire,#cycle-weapon):not(:active,.pressed) { opacity: .68; }
+}
+@media (max-width: 720px) {
+  main[data-mode="playing"] #invite { left: auto; right: var(--edge); top: calc(var(--edge) + 110px); }
 }

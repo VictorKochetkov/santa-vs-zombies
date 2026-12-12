@@ -1,22 +1,30 @@
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
-import { visibleCars, type RunningCar } from "./park-effects";
+import { visibleCars, visibleLanterns, type RunningCar } from "./park-effects";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { carYaw, baySpacing, parkingRow, lotHalfLength, lotHalfWidth, avenueWidth, crossOffset, sidePathWidth, plazaOffset, plazaRadius, plazaSpacing, rinkHalfWidth, rinkHalfLength, roundRinkRadius, lampOffset, lampRow } from "./park-layout";
-import { chunkSize } from "./world";
+import { carYaw, baySpacing, parkingRow, lotHalfLength, lotHalfWidth, avenueWidth, crossOffset, sidePathWidth, plazaOffset, plazaRadius, rinkHalfWidth, rinkHalfLength, roundRinkRadius } from "./park-layout";
+import { chunkSize, type Point } from "./world";
 
 export class ParkPaving extends MaterialPluginBase {
-  constructor(surface: StandardMaterial, private readonly cars: RunningCar[]) {
+  constructor(surface: StandardMaterial, private readonly cars: RunningCar[], private readonly player: Vector3, private readonly lanterns: Point[]) {
     super(surface,"Park paving",120);
     this._enable(true);
   }
 
   override getUniforms() {
     const ubo=Array.from({length:visibleCars},(_,i)=>({name:"parkHeadlamps"+i,size:4,type:"vec4"}));
+    for(let i=0;i<visibleLanterns;i++) ubo.push({name:"lantern"+i,size:4,type:"vec4"});
+    ubo.push({name:"bootContact",size:4,type:"vec4"});
     return {ubo,fragment:ubo.map(u=>"uniform vec4 "+u.name+";").join("\n")};
   }
 
   override bindForSubMesh(buffer: UniformBuffer) {
+    for(let i=0;i<visibleLanterns;i++) {
+      const lamp=this.lanterns[i];
+      buffer.updateFloat4("lantern"+i,lamp?.x??0,lamp?.z??0,lamp ? 0 : 1e4,0);
+    }
+    buffer.updateFloat4("bootContact",this.player.x,this.player.z,0,0);
     for(let i=0;i<visibleCars;i++) {
       const c=this.cars[i];
       buffer.updateFloat4("parkHeadlamps"+i,c?.x??0,c?.z??0,c ? carYaw(c) : 0,c?.litMask??0);
@@ -35,6 +43,17 @@ export class ParkPaving extends MaterialPluginBase {
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
         varying vec3 vParkSite;
+        float crustHash(vec2 p) {
+          vec3 h=fract(p.xyx*vec3(.1031,.1030,.0973));
+          h+=dot(h,h.yzx+33.33);
+          return fract((h.x+h.y)*h.z);
+        }
+        float crustNoise(vec2 p) {
+          vec2 cell=floor(p), f=fract(p);
+          f=f*f*(3.-2.*f);
+          return mix(mix(crustHash(cell),crustHash(cell+vec2(1.,0.)),f.x),
+                     mix(crustHash(cell+vec2(0.,1.)),crustHash(cell+1.),f.x),f.y);
+        }
         float beamPair(vec2 p,vec4 car) {
           if(car.w<.5) return 0.;
           vec2 delta=p-car.xy;
@@ -60,8 +79,8 @@ export class ParkPaving extends MaterialPluginBase {
         vec2 d = parkGrid(vec2(town.x-parkBend(town.y),town.y-${crossOffset.toFixed(1)}));
         float edge = min(abs(d.x)-${avenueWidth},abs(d.y)-${sidePathWidth});
         vec2 district = floor((town + ${half}) / ${period});
-        bool forest = vParkSite.x > 6.5;
-        bool plaza = !forest && mod(district.x - 2.*district.y + 2., ${plazaSpacing.toFixed(1)}) < .5;
+        bool forest = abs(vParkSite.x-7.) < .25;
+        bool plaza = abs(vParkSite.x-8.) < .25;
         vec2 plazaLocal = town - district * ${period} - vec2(0., ${plazaOffset});
         float plazaR = length(plazaLocal);
         float plazaEdge = plazaR - ${plazaRadius};
@@ -76,7 +95,13 @@ export class ParkPaving extends MaterialPluginBase {
         }
         if (plaza) edge = min(edge, plazaEdge);
         float grain = sin(town.x*5.7+town.y*2.7)*sin(town.y*3.8-town.x*2.2);
-        float paving = forest ? 0. : 1.-smoothstep(-.07,.08,edge+.07*grain);
+        // Break up the ploughed edge with wind-packed snow at three scales.
+        vec2 windUV = vec2(town.x+.43*town.y,town.y-.43*town.x);
+        float drift = .55*crustNoise(windUV*vec2(.68,1.55))
+                    + .31*crustNoise(windUV*4.) + .14*crustNoise(windUV*17.);
+        float bank = edge + .95*(drift-.5) + .085*grain;
+        float paving = forest ? 0. : 1.-smoothstep(-.22,.19,bank);
+        baseColor.rgb *= .87 + .28*drift;
         vec2 tile = abs(d.x)-${avenueWidth} < abs(d.y)-${sidePathWidth}
           ? vec2(town.x-parkBend(town.y),town.y) : town.yx;
         tile /= vec2(.64,.36);
@@ -95,8 +120,10 @@ export class ParkPaving extends MaterialPluginBase {
           vec3 brick = mix(vec3(.48,.37,.36),vec3(.69,.58,.52),shade);
           stone = mix(mix(vec3(.36,.34,.36),brick,face),vec3(.86,.76,.62),inlay);
         }
-        float dust = smoothstep(-1.1,.08,edge+.20*grain);
-        stone = mix(stone,vec3(.76,.80,.83),dust*.79);
+        float dust = smoothstep(-1.06,.04,bank);
+        float slush = smoothstep(.4,.76,drift+.09*(1.-face));
+        stone *= .78+.23*drift;
+        stone = mix(stone,vec3(.79,.82,.87),max(dust,.72*slush));
         float curb = 1.-smoothstep(.047,.09,abs(edge+.15));
         stone = mix(stone,vec3(.66,.68,.68),curb*.7);
         if (woodland) {
@@ -118,6 +145,10 @@ export class ParkPaving extends MaterialPluginBase {
           float dash=(1.-smoothstep(.035,.09,siteD.y))*(1.-smoothstep(.66,.75,abs(mod(siteLocal.x+1.6,3.2)-1.6)));
           vec3 asphalt=mix(vec3(.34,.38,.41)+.023*grain,vec3(.84,.80,.69),max(bays,dash));
           asphalt=mix(asphalt,vec3(.75,.78,.80),.60*smoothstep(-.7,.1,max(siteD.x-${lotHalfWidth},siteD.y-${lotHalfLength})+.22*grain));
+          // Compacted tyre paths bend slightly across the parking aisle.
+          float rut = abs(abs(siteLocal.y+.23*sin(.46*siteLocal.x))-.77);
+          float tread = 1.-smoothstep(.085,.21,rut+.085*(drift-.5));
+          asphalt=mix(asphalt,vec3(.79,.82,.84),(.37+.42*drift)*(1.-.88*tread));
           baseColor.rgb=mix(baseColor.rgb,asphalt,pad);
         } else if (abs(vParkSite.x - 1.) < .25 || abs(vParkSite.x - 6.) < .25) {
           bool roundIce = vParkSite.x > 5.5;
@@ -131,6 +162,9 @@ export class ParkPaving extends MaterialPluginBase {
             frozen = mix(frozen,vec3(.69,.26,.29),.72*(1.-smoothstep(.033,.07,red)));
             frozen = mix(frozen,vec3(.26,.46,.66),.72*(1.-smoothstep(.04,.085,abs(siteD.y-2.65))));
           }
+          float iceEdge = roundIce ? length(siteLocal)-${roundRinkRadius} : max(boundary.x,boundary.y);
+          float powder = smoothstep(-.84,.04,iceEdge + .68*(drift-.5));
+          frozen=mix(frozen,vec3(.85,.88,.92),.15*drift+.78*powder);
           baseColor.rgb = mix(baseColor.rgb,frozen,ice);
         } else if (abs(vParkSite.x - 2.) < .25) {
           float pad = 1.-smoothstep(-.12,.14,max(siteD.x-1.72,siteD.y-5.22));
@@ -145,17 +179,20 @@ export class ParkPaving extends MaterialPluginBase {
       CUSTOM_FRAGMENT_BEFORE_FOG: `
         float beams=${Array.from({length:visibleCars},(_,i)=>"beamPair(town,parkHeadlamps"+i+")").join("+")};
         color.rgb += vec3(.57,.48,.29)*min(1.3,beams)*(.50+.50*baseColor.rgb);
-        float rowZ = town.y-parkGrid(vec2(0.,town.y-(${lampRow}))).y;
-        vec2 lampD = parkGrid(vec2(town.x-parkBend(rowZ),town.y-(${lampRow})));
-        float lampR = length(vec2(abs(lampD.x)-${lampOffset},lampD.y));
-        float lamplight = exp(-lampR*lampR*.14);
-        if (woodland || forest) lamplight=0.;
-        if (carPark) {
-          vec2 l=siteLocal+vec2(9.85,8.65),r=siteLocal-vec2(9.85,8.65);
-          lamplight=exp(-.14*min(dot(l,l),dot(r,r)));
-        }
+        float lampDist2 = 1e4;
+        float bounce = 0.;
+        ${Array.from({length:visibleLanterns},(_,i)=>`
+          vec2 toLamp${i}=town-lantern${i}.xy;
+          float d2_${i}=dot(toLamp${i},toLamp${i})+lantern${i}.z;
+          ${i<2 ? `bounce+=.17*exp(-d2_${i}*.14);` : `lampDist2=min(lampDist2,d2_${i});`}
+        `).join("")}
+        // The two nearest lights already cast direct shadows. Only add reflected light there.
+        float lamplight = bounce + exp(-lampDist2*.132);
         if (plaza) color.rgb += vec3(.22,.105,.034)*exp(-plazaR*plazaR*.078);
-        color.rgb += vec3(.34,.18,.054)*lamplight*(.55+.45*baseColor.rgb);
+        color.rgb += vec3(.43,.212,.084)*lamplight*(.55+.45*baseColor.rgb);
+        // Occlude the diffuse pool of lamplight as well as the direct light under Santa.
+        vec2 boots = vPositionW.xz - bootContact.xy;
+        color.rgb *= 1.0 - .49*exp(-dot(boots,boots)*7.5);
       `,
     };
   }

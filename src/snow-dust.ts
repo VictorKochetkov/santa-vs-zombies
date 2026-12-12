@@ -90,9 +90,9 @@ export function createSnowDust(scene: Scene) {
   let visibleUntil = 0;
 
   return {
-    kick(contact: Footfall, seconds: number) {
+    kick(contact: Footfall, seconds: number, powder = 0) {
       const { x, z, angle, running } = contact;
-      const cover = 1 - groundExposure(x, z);
+      const cover = Math.max(1 - groundExposure(x, z), Math.min(1,powder*5));
       if (cover < 0.08) return;
       const count = Math.ceil(cover * (5 + 13 * running));
       const sin = Math.sin(angle);
@@ -109,7 +109,7 @@ export function createSnowDust(scene: Scene) {
         const life = (cloud ? 0.34 : 0.25) + Math.random() * 0.09 + running * 0.14;
         const radius = (cloud ? 0.095 + 0.038 * running : 0.022 + Math.random() * 0.024) * (0.6 + cover * 0.4);
         const alpha = (cloud ? 0.44 : 0.77) * Math.sqrt(cover);
-        const origin = [startX, heightAt(startX, startZ) + 0.034, startZ];
+        const origin = [startX, heightAt(startX, startZ) + 0.034 + powder*.73, startZ];
         const launch = [sideSpeed * cos - backSpeed * sin, lift, -sideSpeed * sin - backSpeed * cos];
         const state = [seconds, life, radius, alpha];
         for (let corner = 0; corner < 4; corner++) {

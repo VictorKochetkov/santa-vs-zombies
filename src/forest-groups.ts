@@ -37,7 +37,7 @@ export class ForestGroups {
   }
 
   update(player: Point, zombies: Zombie[], canEnter: (p: Point) => boolean, walkable: (p: Point) => boolean,
-    create: (member: Member) => Zombie) {
+    create: (member: Member) => Zombie, team: readonly {player:Point; injury:number}[]) {
     if (!this.lastCheck || distanceSquared(this.lastCheck, player) >= 3 ** 2) {
       this.lastCheck = { ...player };
       for (const [key, pack] of this.loaded) {
@@ -79,6 +79,8 @@ export class ForestGroups {
           }
           if (members.length < 2 || !members.every(m => canEnter(m.point))) continue;
           const pack = members.map(m => Object.assign(create(m), { restingGroup:key }));
+          const sleeper=pack.find(z=>z.kind==="walker" && z.biter);
+          if (sleeper && random()<.72) sleeper.rising=0;
           this.loaded.set(key, pack);
           zombies.push(...pack);
         }
@@ -86,7 +88,8 @@ export class ForestGroups {
     }
 
     for (const [key, pack] of this.loaded) {
-      if (!pack.some(z => z.health > 0 && distanceSquared(player, z) <= wakeRadius ** 2)) continue;
+      if (!pack.some(z => z.health > 0 && team.some(hero =>
+        distanceSquared(hero.player, z) <= (wakeRadius + 2 * hero.injury) ** 2))) continue;
       for (const z of pack) {
         delete z.restingGroup;
         delete z.soundTarget;

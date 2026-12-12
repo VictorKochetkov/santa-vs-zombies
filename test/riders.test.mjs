@@ -51,7 +51,7 @@ test("a cyclist hits on a straight pass, overshoots a sidestep and turns back", 
 });
 
 test("a resident skater accelerates past a dodging Santa on round ice", () => {
-  const rink = parkSite({x:-3,z:0});
+  const rink = parkSite({x:-1,z:-1});
   assert.equal(rink.kind,"roundRink");
   for (const dodge of [false,true]) {
     const game = new Defense(()=>true,randomGenerator(53),()=>false);

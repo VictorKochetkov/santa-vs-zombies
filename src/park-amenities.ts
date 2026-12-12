@@ -1,3 +1,4 @@
+import { parkModel } from "./park-models";
 import { tr } from "./locale.ts";
 import { Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
@@ -44,10 +45,13 @@ export function kiosk(item: ParkFixture, solid: Batch, lit: Batch, signs: Return
   function plank(front: number, y: number, along: number, width: number, height: number, length: number, color: string) {
     solid.add(box, at(front, y, along), v(width, height, length), color);
   }
-  plank(0, .15, 0, 2.27, .38, 3.36, timber);
-  plank(0,.63,0,2.1,.94,3.22,accent);
-  plank(-.99,1.66,0,.14,1.31,3.22,accent);
-  for (const end of [-1,1]) plank(0,1.66,end*1.55,2.07,1.3,.14,accent);
+  const model=parkModel("Kiosk",root,at(0,0,0),-side,accent);
+  if (!model) {
+    plank(0, .15, 0, 2.27, .38, 3.36, timber);
+    plank(0,.63,0,2.1,.94,3.22,accent);
+    plank(-.99,1.66,0,.14,1.31,3.22,accent);
+    for (const end of [-1,1]) plank(0,1.66,end*1.55,2.07,1.3,.14,accent);
+  }
   // A recessed serving hatch, shelves and stock give the counter depth.
   lit.add(box,at(-.895,1.65,0),v(.025,1.18,2.91),"#d39b62");
   for (const y of [1.32,1.72]) {
@@ -62,19 +66,19 @@ export function kiosk(item: ParkFixture, solid: Batch, lit: Batch, signs: Return
       }
     }
   }
-  for (let i=0;i<8;i++) {
+  if (!model) for (let i=0;i<8;i++) {
     const along=-1.38+i*.395;
     plank(1.055,.565,along,.026,.81,.027,timber);
     plank(-1.064,1.35,along,.023,1.85,.029,timber);
   }
   for (const end of [-1, 1]) {
-    for (const front of [-1, 1]) plank(front, 1.24, end * 1.58, .12, 2.20, .12, "#d0a575");
+    if (!model) for (const front of [-1, 1]) plank(front, 1.24, end * 1.58, .12, 2.20, .12, "#d0a575");
     // Warm side windows with thin sash bars.
     lit.add(box, at(0, 1.53, end * 1.62), v(1.34, .68, .035), "#e8ac69");
     plank(0, 1.53, end * 1.65, .063, .72, .038, timber);
     plank(0, 1.18, end * 1.65, 1.45, .075, .12, "#ecc389");
   }
-  plank(.98,2.14,0,.19,.30,3.19,timber);
+  if (!model) plank(.98,2.14,0,.19,.30,3.19,timber);
   plank(1.04,1.25,1.37,.19,.51,.23,accent);
   if (!style) {
     solid.add(cylinder,at(.85,1.30,-1.03),v(.32,.33,.32),"#b29975");
@@ -99,33 +103,39 @@ export function kiosk(item: ParkFixture, solid: Batch, lit: Batch, signs: Return
     solid.add(cylinder, at(1.27, 1.25, along), v(.086,.012,.086), "#704736");
   }
 
-  for (const slope of [-1, 1]) {
-    const pitch = Quaternion.RotationYawPitchRoll(0, 0, slope * side * .36);
-    solid.add(box, at(slope * .66, 2.60, 0), v(1.49,.16,3.75), timber, pitch);
-    solid.add(box, at(slope * .66, 2.71, 0), v(1.51,.10,3.79), snow, pitch);
+  if (!model) {
+    for (const slope of [-1, 1]) {
+      const pitch = Quaternion.RotationYawPitchRoll(0, 0, slope * side * .36);
+      solid.add(box, at(slope * .66, 2.60, 0), v(1.49,.16,3.75), timber, pitch);
+      solid.add(box, at(slope * .66, 2.71, 0), v(1.51,.10,3.79), snow, pitch);
+    }
+    const chimney = at(-.54,2.99,-1.02);
+    solid.add(box,chimney,v(.36,.78,.40),"#985c4d");
+    for (const h of [2.78,2.96,3.14]) plank(-.54,h,-1.02,.37,.025,.41,"#c9a58b");
+    plank(-.54,3.37,-1.02,.46,.085,.49,timber);
+    plank(-.54,3.42,-1.02,.46,.036,.49,snow);
+    plank(-.54,3.446,-1.02,.21,.018,.23,"#494a47");
   }
-  const chimney = at(-.54,2.99,-1.02);
-  solid.add(box,chimney,v(.36,.78,.40),"#985c4d");
-  for (const h of [2.78,2.96,3.14]) plank(-.54,h,-1.02,.37,.025,.41,"#c9a58b");
-  plank(-.54,3.37,-1.02,.46,.085,.49,timber);
-  plank(-.54,3.42,-1.02,.46,.036,.49,snow);
-  plank(-.54,3.446,-1.02,.21,.018,.23,"#494a47");
   for (const along of [-1.57,-.6,.6,1.57])
     solid.rod(at(1.02,1.73,along),at(1.57,2.05,along),.065,timber);
-  for (let i = 0; i < 13; i++) {
-    const along = (i - 6) * .25;
-    const stripe = i % 2 ? "#f3deb1" : accent;
-    solid.add(box, at(1.31, 2.12, along), v(.66,.09,.252), stripe, Quaternion.RotationYawPitchRoll(0, 0, side * .23));
-    plank(1.62, 1.97, along, .055, .15, .252, stripe);
-    if (i % 2 === 0) lit.add(sphere, at(1.62, 1.88, along), v(.064,.07,.064), "#ffe19c");
+  if (!model) {
+    for (let i = 0; i < 13; i++) {
+      const along = (i - 6) * .25;
+      const stripe = i % 2 ? "#f3deb1" : accent;
+      solid.add(box, at(1.31, 2.12, along), v(.66,.09,.252), stripe, Quaternion.RotationYawPitchRoll(0, 0, side * .23));
+      plank(1.62, 1.97, along, .055, .15, .252, stripe);
+      if (i % 2 === 0) lit.add(sphere, at(1.62, 1.88, along), v(.064,.07,.064), "#ffe19c");
+    }
   }
-  solid.add(box,at(1.405,2.48,0),v(.085,.56,2.53),timber);
+  const fascia=new Batch();
+  fascia.add(box,v(0,0,0),v(.085,.56,2.53),timber);
   const sign = CreatePlane("kiosk fascia", {width: 2.42, height: .49}, root.getScene());
   sign.position.copyFrom(at(1.453, 2.48, 0));
   sign.rotation.y = side * Math.PI / 2;
   sign.material = signs[style];
   sign.parent = root;
   sign.isPickable = false;
+  return {model,sign,fascia,position:at(1.405,2.48,0)};
 }
 
 export function rinkBoard(board: Extract<ParkFixture,{kind:"board"}>, solid: Batch) {

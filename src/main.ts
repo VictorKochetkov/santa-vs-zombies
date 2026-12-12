@@ -1,6 +1,7 @@
 import { campaignTotal } from "./waves";
+import { Career } from "./career";
+import { createCareerView } from "./career-view";
 import { tr } from "./locale.ts";
-import { createMinimap } from "./minimap";
 import { handRecoverAt } from "./shove";
 import { activateParkObject, isActive, nearbyParkObject, type ParkAction } from "./park-actions";
 import { createParkEffects, engineIdle, honk } from "./park-effects";
@@ -19,8 +20,7 @@ import { TreeDamage } from "./tree-damage";
 import { paneDistance } from "./lamp-glass";
 import { fixtureKey, FixtureDamage } from "./snowman-damage";
 import { createTracers } from "./tracers";
-import { PointLight } from "@babylonjs/core/Lights/pointLight";
-import { Light } from "@babylonjs/core/Lights/light";
+import { createShotLight } from "./shot-light";
 import { createWinterLight } from "./winter-light";
 import { createPlayer } from "./actors";
 import { createFootprints } from "./footprints";
@@ -30,8 +30,16 @@ import { createReloadAudio } from "./reload-audio";
 import { createZombieVoices } from "./zombie-voices";
 import { createSnowFootsteps } from "./footsteps";
 import { cameraFrame, cameraView } from "./camera-settings";
+import { prepareParkModels } from "./park-models";
+import parkUrl from "./assets/winter-park.glb?url";
+import { prepareFleet } from "./car-fleet";
+import fleetUrl from "./assets/winter-fleet.glb?url";
 import { createWinterScenery } from "./scenery";
 import { createSnowDust } from "./snow-dust";
+import { bankSize } from "./snow-bank";
+import { createGrenadeEffects } from "./grenade-effects";
+import { createFragments } from "./impact-fragments";
+import { createDrifts } from "./snow-drifts";
 import { createSnow } from "./snow";
 import { chunksNear, distanceSquared, SpatialIndex, WinterWorld, type Point, type Tree } from "./world";
 import { santaStart, blocksPassage, fixtureSearchRadius, heightAt, parkFixtures, woodedCell, parkTree, type ParkedCar, type ParkFixture } from "./park-layout";
@@ -56,27 +64,13 @@ function clock(seconds: number) {
   return Math.floor(seconds/60) + tr(" мин ", " min ") + Math.floor(seconds%60) + tr(" с", " s");
 }
 
-export function start(platform?: YandexGames) {
+export async function start(platform?: YandexGames) {
   const engine = new Engine(canvas,true,{stencil:true, adaptToDeviceRatio:true});
   const scene = new Scene(engine);
   scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true;
-  scene.clearColor = new Color4(.32,.39,.53,1);
+  scene.clearColor = new Color4(.137,.204,.314,1);
   const light = createWinterLight(scene);
   const world = new WinterWorld(parkTree,woodedCell);
-  const lampLights = [0,1].map(i => {
-    const lamp = new PointLight("nearest park lantern "+i,Vector3.Zero(),scene);
-    lamp.diffuse.set(1,.66,.34); lamp.specular.set(.55,.38,.16);
-    lamp.range=8.5; lamp.intensity=.55; lamp.falloffType=Light.FALLOFF_STANDARD;
-    return lamp;
-  });
-  const muzzleLight = new PointLight("gunfire", Vector3.Zero(), scene);
-  muzzleLight.diffuse.set(1, .64, .29);
-  muzzleLight.specular.set(1, .81, .48);
-  muzzleLight.falloffType = Light.FALLOFF_STANDARD;
-  muzzleLight.renderPriority = 1;
-  muzzleLight.setEnabled(false);
-  let muzzleLitAt = -Infinity;
-  let muzzlePeak = 0;
   const treeDamage=new TreeDamage();
   const snowmen = new FixtureDamage();
   let fixtures = new SpatialIndex<ParkFixture>(3);
@@ -91,9 +85,13 @@ export function start(platform?: YandexGames) {
     const vertical = (heightAt(p.x, p.z) - target.y) * offsetHorizontal + depth * offsetVertical;
     return vertical > camera.orthoTop! + 1 || vertical + 2.1 * offsetHorizontal < -camera.orthoTop! - 1;
   }
-  let game = new Defense(walkable, Math.random, outsideView);
+  let game = new Defense(walkable, Math.random, outsideView, snowmen);
   let lastStart: Point | undefined;
   const coop = new Coop();
+  const career = new Career();
+  const showCareer = createCareerView(career);
+  window.addEventListener("pagehide", () => career.save());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) career.save(); });
   const coopButton = el<HTMLButtonElement>("coop-start");
   const remotePlayers = new Map<string,ReturnType<typeof createPlayer>>();
   const invite = el<HTMLButtonElement>("invite");
@@ -104,7 +102,6 @@ export function start(platform?: YandexGames) {
     catch { window.prompt(tr("Ссылка для друзей", "Invite link"),location.href); }
   };
   const previousStep = {...game.player};
-  const drawMinimap = createMinimap(document.querySelector<HTMLCanvasElement>("#minimap")!);
   const renderedPlayer = {...game.player};
   let paused = false, ready = false, best = readRecord(), time = 0, accumulator = 0;
   function saveImprovedRecord() {
@@ -149,17 +146,25 @@ export function start(platform?: YandexGames) {
     } catch { /* Audio may be unavailable in the browser. */ }
   }
   const playShot = createShotAudio();
+  const drifts = createDrifts(scene);
   const footprints = createFootprints(scene);
   const voices = createZombieVoices();
   const reloadAudio = createReloadAudio();
   const music = createWaveMusic();
   const stepSound = createSnowFootsteps();
-  const avatar = createPlayer(scene,contact => { footprints.stamp(contact,time); stepSound(audio,contact); },light.cast);
+  const impactSnow = createSnowDust(scene);
+  const avatar = createPlayer(scene,contact => {
+    footprints.stamp(contact,time);
+    const depth=drifts.powderAt(contact.x,contact.z);
+    if (depth>.035) impactSnow.kick(contact,time,depth);
+    stepSound(audio,contact);
+  },light.cast,drifts.sweep);
   const view = cameraView(0);
   const offset = new Vector3(view.offset.x,view.offset.y,view.offset.z);
   const offsetHorizontal = Math.hypot(offset.x, offset.z) / offset.length();
   const offsetVertical = offset.y / offset.length();
   const focus = Vector3.Zero(), target = Vector3.Zero();
+  const shotLight = createShotLight(scene,light.casters,focus);
   const camera = new FreeCamera("arena camera",offset.clone(),scene);
   scene.activeCamera = camera;
   camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
@@ -168,6 +173,13 @@ export function start(platform?: YandexGames) {
   const engines=engineIdle();
   document.addEventListener("visibilitychange",()=>{ if (document.hidden) engines.stop(); });
   window.addEventListener("blur",engines.stop);
+  const axis=offset.clone().normalize();
+  await Promise.all([
+    prepareFleet(scene,fleetUrl,focus,axis,light.cast).catch(error=>
+      console.warn("Vehicle GLB unavailable, using procedural cars",error)),
+    prepareParkModels(scene,parkUrl,focus,axis).catch(error=>
+      console.warn("Park GLB unavailable, using procedural fixtures",error)),
+  ]);
   const terrain = createWinterScenery(scene,world,focus,offset.clone().normalize(),treeDamage,()=>time,light.cast,parkEffects);
   let nearbyLamps:ParkFixture[]=[];
   let previousBroken=snowmen.broken, previousBrokenCount=-1;
@@ -175,13 +187,15 @@ export function start(platform?: YandexGames) {
     previousBroken=snowmen.broken;
     previousBrokenCount=previousBroken.size;
     const working=nearbyLamps.filter(lamp=>!previousBroken.has(fixtureKey(lamp)));
-    for (const [i,light] of lampLights.entries()) {
-      const lamp = working[i]; light.setEnabled(!!lamp);
+    parkEffects.setLanterns(working);
+    for (const [i,source] of light.lamps.entries()) {
+      const lamp = working[i]; source.setEnabled(!!lamp);
       if (!lamp) continue;
-      light.position.set(lamp.x,heightAt(lamp.x,lamp.z)+3.27,lamp.z);
+      source.position.set(lamp.x,heightAt(lamp.x,lamp.z)+3.27,lamp.z);
     }
   }
   let nearbyCars:ParkFixture[]=[];
+  let structures:ParkFixture[]=[];
   let treeRevision=-1;
   let terrainX = Infinity, terrainZ = Infinity, previousRadius = 0;
   function streamPark(radius: number) {
@@ -192,6 +206,7 @@ export function start(platform?: YandexGames) {
     fixtures = new SpatialIndex<ParkFixture>(3);
     const lamps: ParkFixture[] = [];
     const cars: ParkedCar[] = [];
+    structures=[];
     trees = new SpatialIndex<Tree>(3);
     for (const cell of chunksNear(game.player,pursuitRadius+8)) {
       for (const tree of world.get(cell).trees) trees.add(tree);
@@ -199,6 +214,7 @@ export function start(platform?: YandexGames) {
         fixtures.add(fixture);
         if (fixture.kind === "lamp") lamps.push(fixture);
         if (fixture.kind === "car") cars.push(fixture);
+        if (fixture.kind==="kiosk" || fixture.kind==="carousel") structures.push(fixture);
       }
     }
     cars.sort((a,b)=>distanceSquared(a,game.player)-distanceSquared(b,game.player));
@@ -209,7 +225,7 @@ export function start(platform?: YandexGames) {
     refreshLampLights();
     terrainX = x; terrainZ = z; previousRadius = radius;
   }
-  const snow = createSnow(el<HTMLCanvasElement>("flurries"));
+  const snow = createSnow(scene);
   function pickupHeight(point: Point) {
     return .66 + .11 * Math.sin(time * 2.6 + point.x + point.z);
   }
@@ -287,16 +303,20 @@ export function start(platform?: YandexGames) {
     while (ammoLabels.length > count) ammoLabels.pop()!.remove();
   }
 
+  const grenades=createGrenadeEffects(scene);
+  const fragments=createFragments(scene);
   const spray = createBloodSpray(scene);
   const blood = createBloodTracks(scene);
-  const impactSnow = createSnowDust(scene);
   function landInSnow(x: number,z: number,angle: number) {
     impactSnow.kick({x,z,angle,running:1},time);
   }
-  const makeZombie = zombieFactory(scene,light.cast,(x,z,angle,bladeLength) => footprints.stamp({x,z,angle,running:0},time,true,bladeLength));
+  const makeZombie = zombieFactory(scene,light.cast,(x,z,angle,bladeLength) => footprints.stamp({x,z,angle,running:0},time,true,bladeLength),drifts.sweep);
   const models = new Map<number,ReturnType<typeof makeZombie>>();
   const bodies: ReturnType<ReturnType<typeof makeZombie>["freezeBody"]>[] = [];
   function clearZombieModels() {
+    drifts.clear();
+    grenades.clear();
+    fragments.clear();
     spray.clear();
     for (const model of models.values()) model.dispose();
     models.clear();
@@ -332,18 +352,22 @@ export function start(platform?: YandexGames) {
     for (const impact of impacts) {
       const from = zombieMuzzle ?? (impact.muzzle ? new Vector3(impact.muzzle.x, impact.muzzle.y, impact.muzzle.z) : local ? avatar.muzzle() : new Vector3(shot.from.x,heightAt(shot.from.x,shot.from.z)+1.2,shot.from.z));
       const to = new Vector3(impact.to.x, impact.to.y ?? (heightAt(impact.to.x, impact.to.z) + 1.2), impact.to.z);
-      if (impact === impacts[0]) {
-        muzzleLight.position.copyFrom(from);
-        muzzlePeak = shot.weapon === "shotgun" ? 5 : shot.weapon === "ak" ? 4 : 3;
-        muzzleLight.range = 3 + muzzlePeak;
-        muzzleLitAt = firedAt;
-      }
+      if (impact === impacts[0]) shotLight.fire(from,to,shot.weapon,local);
       if (impact.hit) spray.burst(from, to, firedAt);
+      if(impact.carHit) {
+        const {pane,headlight,normal}=impact.carHit;
+        fragments.burst(to,normal,pane!==undefined || headlight ? "glass" : "metal",firedAt);
+      } else if (!impact.hit && impact.muzzle) {
+        const incoming=to.subtract(from);
+        const structure=snowmen.pickStructure(structures,from,incoming,1.000001);
+        if(structure && structure.distance>.999)
+          fragments.burst(to,incoming.normalize().negate(),"wood",firedAt);
+      }
       const forward = (to.x-from.x)*(to.x-impact.from.x) + (to.z-from.z)*(to.z-impact.from.z);
       if (forward > 0) {
         if(!coop.connected)treeDamage.shoot(world,shot.weapon,from,to,firedAt);
-        if(!coop.connected)snowmen.shoot(from,to);
-        tracers.add(from, to, firedAt);
+        if(!coop.connected)snowmen.shoot(from,to,local ? kind => career.broken(kind) : undefined);
+        tracers.add(from, to, time);
       }
     }
   }
@@ -361,7 +385,14 @@ export function start(platform?: YandexGames) {
     if(result) soundHorn(result);
   }
   interactButton.onclick=interact;
-  const input = controls(canvas,()=>{if(coop.connected)coop.reload=true;else game.reload();},()=>{if(coop.connected)coop.cycle=true;else game.cycleWeapon();},togglePause,interact,playing);
+  const input = controls(canvas,()=>{if(coop.connected)coop.reload=true;else game.reload();},()=>{if(coop.connected)coop.cycle=true;else game.cycleWeapon();},togglePause,interact,playing, cursor=>{
+    if (!game.health || !game.grenades) return;
+    const hit=cursor && pickLiving(CreatePickingRay(scene,cursor.x,cursor.y,null,camera));
+    const target=hit ? {x:hit.zombie.x,z:hit.zombie.z} : cursor ? aimPoint(cursor,0) :
+      {x:game.player.x+5*Math.sin(game.facing),z:game.player.z+5*Math.cos(game.facing)};
+    if (coop.connected) coop.grenade=target;
+    else game.throwGrenade(target);
+  });
   function togglePause() {
     if (!ready || platform?.paused || game.phase !== "playing") return;
     if (coop.connected) { input.reset(); return; }
@@ -386,6 +417,8 @@ export function start(platform?: YandexGames) {
     coopButton.hidden = !multiplayerEnabled || mode !== "ready";
     coopButton.disabled = !multiplayerEnabled || !ready || coop.connected;
     main.dataset.mode = mode;
+    if (mode === "paused") career.save();
+    showCareer(coop.connected ? "playing" : mode,game.wave);
     document.querySelector<HTMLElement>(".brief")!.hidden = mode === "playing";
     document.querySelector<HTMLElement>(".topstats")!.hidden = mode === "ready";
     heroStatus.hidden = mode !== "playing";
@@ -439,7 +472,7 @@ export function start(platform?: YandexGames) {
         showShot(shot,time,id===coop.id);
         for(const impact of shot.pellets??[shot]){
           if(impact.carHit)parkEffects.damage.record(impact.carHit);
-          if(impact.killed)models.get(impact.killed.id)?.fall(time);
+          if(impact.killed)models.get(impact.killed.id)?.fall(time,impact.killed);
           else if(impact.contact)models.get(impact.contact.zombie.id)?.react(impact.contact.zone,time);
         }
       }
@@ -457,7 +490,7 @@ export function start(platform?: YandexGames) {
       treeDamage.reset();
       snowmen.reset();
       parkEffects.damage.clear();
-      game = new Defense(walkable, Math.random, outsideView);
+      game = new Defense(walkable, Math.random, outsideView, snowmen);
     });
   };
   action.onclick = () => {
@@ -472,7 +505,7 @@ export function start(platform?: YandexGames) {
       treeDamage.reset();
       snowmen.reset();
       parkEffects.damage.clear();
-      game = new Defense(walkable, Math.random, outsideView);
+      game = new Defense(walkable, Math.random, outsideView, snowmen);
       Object.assign(previousStep,game.player);
       Object.assign(renderedPlayer,game.player);
       frame(0);
@@ -483,7 +516,9 @@ export function start(platform?: YandexGames) {
       Object.assign(previousStep,lastStart);
       Object.assign(renderedPlayer,lastStart);
       frame(0);
-      game.start(); frame(0); input.reset(); tracers.clear(); accumulator = 0; screen();
+      game.start();
+      career.start(game);
+      frame(0); input.reset(); tracers.clear(); accumulator = 0; screen();
     }
   };
   el("pause").onclick = togglePause;
@@ -550,9 +585,9 @@ export function start(platform?: YandexGames) {
     return { x: canvas.clientWidth / 2 + across * scale, y: canvas.clientHeight / 2 - lift * scale };
   }
 
-  function aimPoint(cursor: {x:number; y:number}) {
+  function aimPoint(cursor: {x:number; y:number}, height=1.2) {
     const scale = canvas.clientHeight / (2 * camera.orthoTop!);
-    // Find the point at chest height under the cursor, including on sloping terrain.
+    // Find the point at the requested height under the cursor, including on sloping terrain.
     const across = (cursor.x - canvas.clientWidth / 2) / scale;
     const lift = (canvas.clientHeight / 2 - cursor.y) / scale;
     const x = target.x + across * view.right.x, z = target.z + across * view.right.z;
@@ -560,7 +595,7 @@ export function start(platform?: YandexGames) {
     for (let i = 0; i < 13; i++) {
       const depth = (near + far) / 2;
       const ground = heightAt(x + depth * view.forward.x, z + depth * view.forward.z);
-      if ((ground + 1.2 - target.y) * offsetHorizontal + depth * offsetVertical < lift) near = depth;
+      if ((ground + height - target.y) * offsetHorizontal + depth * offsetVertical < lift) near = depth;
       else far = depth;
     }
     const depth = (near + far) / 2;
@@ -589,23 +624,33 @@ export function start(platform?: YandexGames) {
   const heroAmmo = el("hero-ammo");
   const loadedRounds = el("loaded-rounds");
   const ammoStock = el("ammo-stock");
+  const grenadeStock=el("grenade-stock");
+  const grenadeLabel=el("grenade-drop");
   const heroStatus = el("hero-status");
   const reloadBar = el<HTMLProgressElement>("reload-progress");
   const victoryProgress = el<HTMLProgressElement>("victory-progress");
   victoryProgress.max = campaignTotal;
+  const hp = el<HTMLProgressElement>("hp");
   function hud() {
     if (!heroStatus.hidden) {
       const anchor = projectAim(renderedPlayer, 2.12);
       heroStatus.style.left = anchor.x + "px";
       heroStatus.style.top = anchor.y + "px";
     }
-    el<HTMLProgressElement>("hp").value = game.health;
+    grenadeStock.hidden=!game.grenades;
+    if (grenadeStock.dataset.count!==String(game.grenades)) {
+      grenadeStock.dataset.count=String(game.grenades);
+      grenadeStock.textContent="G · ×"+game.grenades;
+    }
+    hp.value = game.health;
+    heroStatus.classList.toggle("critical", game.health <= hp.max * .3);
     const remaining = game.remainingToWin;
     el("remaining-to-win").textContent = String(remaining);
     victoryProgress.value = campaignTotal - remaining;
     el("kills").textContent = String(game.kills);
     const progress = game.reloadProgress;
     const { name, capacity } = weapons[game.weapon];
+    heroStatus.classList.toggle("alert", progress !== undefined || game.ammo <= capacity * .25 || game.elapsed < depletedUntil);
     let warning = "";
     if (!game.ammo) {
       warning = progress !== undefined ? tr("Пусто · Перезарядка", "Empty · Reloading") : tr("Нет патронов", "Out of ammo");
@@ -632,6 +677,9 @@ export function start(platform?: YandexGames) {
     document.querySelector<HTMLElement>(".damage")!.style.opacity = String(Math.max(0,game.hurt-.48)*1.6);
   }
   frame(0);
+  // Prepare the powder material with the other ground shaders before the first visible frame.
+  drifts.stream(focus.x,focus.z,bankSize);
+  shotLight.prepare();
   scene.executeWhenReady(() => {
     ready = true;
     action.disabled = !!platform?.paused;
@@ -653,8 +701,9 @@ export function start(platform?: YandexGames) {
     const zombieUnderCursor = cursorRay && pickLiving(cursorRay);
     const carUnderCursor = cursorRay && parkEffects.damage.pick(nearbyCars,cursorRay.origin,cursorRay.direction,zombieUnderCursor?.distance ?? camera.maxZ);
     let lampPoint:Vector3|undefined;
+    const building=cursorRay && snowmen.pickStructure(structures,cursorRay.origin,cursorRay.direction,carUnderCursor?.distance ?? zombieUnderCursor?.distance ?? camera.maxZ);
     if(cursorRay) {
-      let nearest=carUnderCursor?.distance ?? zombieUnderCursor?.distance ?? camera.maxZ;
+      let nearest=building?.distance ?? carUnderCursor?.distance ?? zombieUnderCursor?.distance ?? camera.maxZ;
       for(const lamp of nearbyLamps) {
         if(snowmen.broken.has(fixtureKey(lamp)))continue;
         const distance=paneDistance(lamp,cursorRay.origin,cursorRay.direction,nearest);
@@ -664,8 +713,8 @@ export function start(platform?: YandexGames) {
         }
       }
     }
-    const underCursor = lampPoint || carUnderCursor ? undefined : zombieUnderCursor;
-    const surfacePoint = lampPoint ?? carUnderCursor?.hit.point ?? underCursor?.point;
+    const underCursor = lampPoint || building || carUnderCursor ? undefined : zombieUnderCursor;
+    const surfacePoint = lampPoint ?? building?.point ?? carUnderCursor?.hit.point ?? underCursor?.point;
     const point = surfacePoint ?? (cursor && aimPoint(cursor));
     const trace: TraceShot = (origin, facing, range, yawOffset = 0, pitchOffset = 0) => {
       avatar.equip(game.weapon);
@@ -686,6 +735,8 @@ export function start(platform?: YandexGames) {
       const hit = !yawOffset && !pitchOffset && first && first.zombie === underCursor?.zombie && Vector3.Distance(muzzle, underCursor.point) <= range
         ? underCursor : first;
       const car = parkEffects.damage.pick(nearbyCars,muzzle,direction,Math.min(range,hit ? Vector3.Distance(muzzle,hit.point) : range));
+      const structure=snowmen.pickStructure(structures,muzzle,direction,car?.distance ?? (hit ? Math.min(range,Vector3.Distance(muzzle,hit.point)) : range));
+      if(structure)return {muzzle,to:structure.point};
       if(car)return {muzzle,to:car.hit.point,carHit:car.hit};
       if (hit && Math.hypot(hit.point.x-origin.x, hit.point.z-origin.z) <= range) {
         return { muzzle, to:hit.point, contact:{zombie:hit.zombie, zone:hit.zone} };
@@ -694,7 +745,7 @@ export function start(platform?: YandexGames) {
     };
     if (coop.connected && playing()) {
       const active=game.health>0 && document.hasFocus() && !document.hidden;
-      const raisedAim=lampPoint ?? carUnderCursor?.hit.point;
+      const raisedAim=lampPoint ?? building?.point ?? carUnderCursor?.hit.point;
       const pitch=raisedAim && point ? Math.atan2(raisedAim.y-heightAt(game.player.x,game.player.z)-1.2,Math.hypot(point.x-game.player.x,point.z-game.player.z)) : 0;
       coop.send(dt,active?move:{x:0,z:0},active && point ? Math.atan2(point.x-game.player.x,point.z-game.player.z) : game.facing,active && keys.fire,pitch);
     } else if (playing()) {
@@ -703,7 +754,9 @@ export function start(platform?: YandexGames) {
         Object.assign(previousStep,game.player);
         const aim = point ? Math.atan2(point.x-game.player.x, point.z-game.player.z) : undefined;
         const inserted = game.shellsInserted;
+        const firstBurst = game.grenadeBursts.length;
         const fired = game.step(1/60,{move,aim,fire:keys.fire,trace});
+        career.step(game,fired,firstBurst);
         saveImprovedRecord();
         if (fired?.depletedWeapon) {
           depletedName = weapons[fired.depletedWeapon].name;
@@ -728,7 +781,6 @@ export function start(platform?: YandexGames) {
         }
         accumulator -= 1/60;
       }
-      if (game.phase === "lost" || game.phase === "won") screen();
     }
     const alpha = coop.connected ? Math.min(1,(performance.now()-coop.lastSnapshot)*.015) : game.phase === "playing" ? Math.min(1, accumulator*60) : 1;
     if (playing()) {
@@ -738,9 +790,19 @@ export function start(platform?: YandexGames) {
       Object.assign(previousStep,game.player);
       Object.assign(renderedPlayer,game.player);
     }
+    for (const {at,killed} of game.grenadeBursts.splice(0)) {
+      grenades.burst(at,time,audio,Math.max(0,1-Math.sqrt(distanceSquared(at,game.player))/24));
+      drifts.crater(at);
+      shotLight.blast(new Vector3(at.x,heightAt(at.x,at.z)+.85,at.z),time);
+      for(const victim of killed) {
+        const model=models.get(victim.id) ?? makeZombie(victim,game.crowdSeed);
+        model.fall(time,victim);
+        models.set(victim.id,model);
+      }
+    }
     const shoveLag = (1-alpha) * (coop.connected ? 1/15 : 1/60);
     frame(dt);
-    if (playing()) drawMinimap(renderedPlayer, game.facing, view, game.zombies);
+    if (playing()) drifts.stream(focus.x,focus.z,Math.hypot(camera.orthoRight!,camera.orthoTop!/offsetVertical));
     const zombies = game.phase === "ready" ? preview : game.zombies;
     for (const [id,model] of models) {
       if (model.falling) {
@@ -766,7 +828,7 @@ export function start(platform?: YandexGames) {
     for (const [id,h] of Object.entries(coop.heroes)){
       if(id===coop.id || !h.health)continue;
       let model=remotePlayers.get(id);
-      if(!model){model=createPlayer(scene,()=>{},light.cast);remotePlayers.set(id,model);}
+      if(!model){model=createPlayer(scene,()=>{},light.cast,drifts.sweep);remotePlayers.set(id,model);}
       const previous = coop.previousHeroes[id]?.player ?? h.player;
       const position = {x:previous.x+(h.player.x-previous.x)*alpha, z:previous.z+(h.player.z-previous.z)*alpha};
       model.equip(h.weapon);model.update(position,h.facing,dt,true,h.recoil,undefined,h.weapon==="pistol" ? h.steadiness : undefined, 0, undefined, h.elapsed-h.shoveAt-shoveLag, h.shoveHeading, contactFor(h),h.barrelSpin);
@@ -783,15 +845,18 @@ export function start(platform?: YandexGames) {
     }
     for (const shot of game.enemyShots.splice(0)) showShot(shot,time,false);
     for (const fired of shots) showShot(fired.shot, fired.time);
-    const pulse = Math.max(0, 1 - Math.max(0, time - muzzleLitAt) / .095);
-    muzzleLight.intensity = muzzlePeak * pulse * pulse;
-    muzzleLight.setEnabled(pulse > 0);
+    // Include scenery broken by the last shot before presenting the results.
+    if (career.active && (game.phase === "won" || game.phase === "lost")) {
+      career.finish(game.phase === "won");
+      screen();
+    }
+    shotLight.update(time);
     tracers.update(time, 2 * camera.orthoTop! / canvas.clientHeight);
     let visibleBars = 0;
     for (const zombie of zombies) {
       const model = models.get(zombie.id)!;
       model.setTargeted(zombie === aimTarget);
-      if (playing() && zombie.health > 0 && (zombie.health < zombie.maxHealth || zombie === aimTarget)) {
+      if (playing() && zombie.health > 0 && zombie.health < zombie.maxHealth) {
         let bar = healthBars.children.item(visibleBars) as HTMLProgressElement | null;
         if (!bar) {
           bar = document.createElement("progress");
@@ -822,6 +887,18 @@ export function start(platform?: YandexGames) {
       dropLabel.style.top = spot.y + "px";
       dropLabel.textContent = weapons[drop.weapon].name;
     }
+    const grenade=game.grenadeDrop;
+    grenades.pickup.setEnabled(!!grenade);
+    grenadeLabel.hidden=!grenade || !playing();
+    if(grenade) {
+      const height=pickupHeight(grenade);
+      grenades.pickup.position.set(grenade.x,heightAt(grenade.x,grenade.z)+height,grenade.z);
+      grenades.pickup.rotation.y=time*1.65;
+      const spot=projectAim(grenade,height+.45);
+      grenadeLabel.style.left=spot.x+"px";
+      grenadeLabel.style.top=spot.y+"px";
+    }
+    grenades.update(game.grenadeFlights,time,coop.connected && playing() ? Math.min(.1,(performance.now()-coop.lastSnapshot)/1000) : 0);
     updateAmmoLabels();
     syncMagazines(game.droppedMagazines);
     syncMedkits(game.droppedMedkits);
@@ -835,7 +912,7 @@ export function start(platform?: YandexGames) {
     if(previousBroken!==snowmen.broken || previousBrokenCount!==snowmen.broken.size)refreshLampLights();
     parkEffects.update(time);
     const nearestEngine = playing() && document.hasFocus() && !document.hidden
-      ? Math.sqrt(parkEffects.runningCars.reduce((best,c)=>Math.min(best,distanceSquared(c,game.player)),Infinity)) : Infinity;
+      ? Math.sqrt(parkEffects.runningCars.reduce((best,c)=>c.stalled ? best : Math.min(best,distanceSquared(c,game.player)),Infinity)) : Infinity;
     engines.update(audio,nearestEngine);
     const nearby=playing() && game.health>0 ? nearbyParkObject(game.player,fixtures.nearby(game.player,3.25)) : undefined;
     interactButton.hidden=!nearby;
@@ -844,14 +921,16 @@ export function start(platform?: YandexGames) {
       interactButton.disabled=busy;
       interactLabel.textContent=busy ? tr("Гудок", "Honking") : tr("Посигналить", "Honk");
     }
+    fragments.update(time);
     spray.update(time);
     blood.update(time);
-    impactSnow.update(time,1);
-    footprints.update(time,1);
-    light.update(.32,16.75,focus,camera.orthoRight!);
+    impactSnow.update(time,.48);
+    footprints.update(time,.24);
+    light.update(0,16.75,focus,camera.orthoRight!);
     hud();
     if (main.dataset.mode === "ready") return;
-    if (!paused) snow(dt,.50,3.8,view);
+    const gust = snow(time,paused ? 0 : dt,target,camera.orthoRight!,camera.orthoTop!,parkEffects.lanterns);
+    drifts.update(paused ? 0 : dt,gust);
     scene.render();
   });
 }

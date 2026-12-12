@@ -1,6 +1,6 @@
+import type { SweepFoot } from "./snow-bank";
 import { legExtension, legSolver, supportReach } from "./leg-solver";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
-import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { shellSeatProgress, type WeaponId } from "./weapons";
 import { handRecoverAt, ramp, shoveContactAt } from "./shove";
@@ -9,6 +9,7 @@ import { createWeaponModel } from "./rifle";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { createGait, walkingPelvisHeight, type Footfall } from "./gait";
+import { playerMotion, strideDrive } from "./player-motion";
 import { material } from "./materials";
 import { ankleHeight, createSurvivorModel, hipHeight, legLengths } from "./survivor-model";
 import type { CastShadow } from "./winter-light";
@@ -24,10 +25,9 @@ function rotate(node: TransformNode, yaw: number, pitch: number, roll: number) {
   Quaternion.RotationYawPitchRollToRef(yaw, pitch, roll, node.rotationQuaternion!);
 }
 
-export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => void, cast: CastShadow) {
-  const root = new TransformNode("Santa", scene);
-  const model = createSurvivorModel(scene, root);
-  cast(model.mesh);
+export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => void, cast: CastShadow, sweep?: SweepFoot) {
+  const root = new TransformNode("player", scene);
+  const model = createSurvivorModel(scene, root, cast);
   const rightArm = model.limbs.find(limb => limb.side > 0)!;
   const leftArm = model.limbs.find(limb => limb.side < 0)!;
   const wrist = rightArm.wrist.node;
@@ -72,19 +72,11 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
   models.minigun.root.setEnabled(false);
   rifle.position.set(.128, .232, .31);
 
-  const flash = CreateSphere("muzzle flash", {diameter: 1, segments: 5}, scene);
-  flash.parent = models[selected].root;
-  flash.position.copyFrom(models[selected].tip);
-  flash.position.z += .085;
-  flash.scaling.set(.16,.16,.34);
-  const flare = material(scene,"#fff1c2","muzzle light");
-  flare.emissiveColor.set(1,.92,.62);
-  flash.material = flare;
-  flash.setEnabled(false);
-
   const legLength = legLengths.thigh + legLengths.shin;
-  const gaitProfile = { legLength, halfWidth:.129, lateralSteps:true, strideScale:.87, liftScale:.79, runStance:.26 };
-  let gait = createGait(onFootfall, gaitProfile);
+  const style = playerMotion.santa;
+  const newGait = () => createGait(onFootfall, { legLength, lateralSteps:true, ...style.gait });
+  let gait = newGait();
+  let armSwing = 0, sideLean = 0;
   let lowerHeading = 0;
   let previous: Point | undefined;
   let torsoTwist = 0;
@@ -104,9 +96,6 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       models[selected].root.setEnabled(false);
       selected = weapon;
       models[selected].root.setEnabled(true);
-      flash.parent = models[selected].root;
-      flash.position.copyFrom(models[selected].tip);
-      flash.position.z += .085;
     },
     muzzle() { return Vector3.TransformCoordinates(models[selected].tip, models[selected].root.computeWorldMatrix(true)); },
     update(point: Point, aim: number, delta: number, runRequested = false, recoil = 0, reloadProgress?: number, steadiness = 1, pump = 0, moveIntent?: Point, shoveAge = 1, shoveHeading = aim, contact?: Vector3, barrelSpin = 0) {
@@ -122,7 +111,10 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       if (!previous || distance > 1.5) {
         lowerHeading = aim;
         torsoTwist = 0;
-        gait = createGait(onFootfall, gaitProfile);
+        gait = newGait();
+        armSwing = sideLean = packSwing = 0;
+        forwardTravel = 1;
+        for (const target of targets) target.sink = 0;
         supportHeight = takeoffHeight = hipHeight;
         supportShift.setAll(0);
       }
@@ -151,8 +143,10 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const motion = resting ? 0 : gait.movement;
       const run = resting ? 0 : gait.runBlend;
       const cycle = gait.phase * Math.PI * 2;
-      const fore = Math.cos(cycle - 0.28) * motion;
-      const transfer = -Math.sin(cycle) * motion;
+      const fore = strideDrive(feet[0], feet[1], sin, cos, run, motion);
+      armSwing += (fore - armSwing) * (1 - Math.exp(-delta * 23));
+      sideLean += (lateral * run - sideLean) * (1 - Math.exp(-delta * 10));
+      const transfer = -.5 * Math.sin(cycle) * motion + .5 * gait.supportSide;
       const rise = Math.cos(cycle * 2 - 0.38) * motion;
       root.position.set(point.x, ground, point.z);
       const shoveTurn = Math.atan2(Math.sin(shoveHeading-aim),Math.cos(shoveHeading-aim));
@@ -160,8 +154,9 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const pelvis = model.pelvis.node;
       const across = heightAt(point.x + cos * .18, point.z - sin * .18) - heightAt(point.x - cos * .18, point.z + sin * .18);
       const bank = Math.max(-.19, Math.min(.19, .58 * Math.atan2(across, .36))) * motion * (1 - run);
-      rotate(pelvis, fore * (.075 + run * .025), .009 * run, bank + transfer * .024);
-      pelvis.position.x = transfer * (.026 - .013 * run) + .065 * gait.cutLoad;
+      const hipYaw = fore * style.hipTurn * (.75 + .25 * run);
+      rotate(pelvis, hipYaw, .009 * run, bank + transfer * style.sway);
+      pelvis.position.x = transfer * style.sway * (1 - .5 * run) + .065 * gait.cutLoad;
       // Transfer a little weight over the planted boots without driving the walking cycle.
       pelvis.position.z = .145*shove;
       // As a foothold approaches full extension, balance over that boot before lowering the hips.
@@ -194,6 +189,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         const foot = feet[i];
         const target = targets[i];
         const heading = foot.heading;
+        sweep?.(foot,foot.x,foot.z,foot.lift,heading);
         const fx = Math.sin(heading);
         const fz = Math.cos(heading);
         const heel = heightAt(foot.x - fx * .105, foot.z - fz * .105);
@@ -240,7 +236,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         if (foot.swing > .5) landingHeight = Math.min(runningHeight, legCeiling - foot.lift - .012 * legLength);
         if (foot.planted) {
           plantedLimit = Math.min(plantedLimit, legCeiling);
-          const length = legLength * supportReach(foot.stanceProgress, (.014 + .022 * run) * motion);
+          const length = legLength * supportReach(foot.stanceProgress, (.014 + (style.absorption - .014) * run) * motion);
           preferredSupport = Math.min(preferredSupport, target.ankle.y - target.hip.y + Math.sqrt(Math.max(0, length ** 2 - horizontal2)));
         }
       }
@@ -252,12 +248,19 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       if (supported) takeoffHeight = pelvisY;
       supportHeight = pelvisY;
       pelvis.position.y = pelvisY;
-      breathing += delta * (2.05 + run * 1.7);
+      breathing += delta * (style.breathRate + run * 1.7);
       const breath = Math.sin(breathing);
       const automatic = selected === "ak" || selected === "mp5" || selected === "minigun";
       const brace = automatic ? run * motion * (1 - steadiness) : 0;
-      const lean = .059 + .22*shove + .02 * motion + (.069 * run - .045 * brace) * forwardTravel;
-      rotate(model.chest.node, torsoTwist + .30*shove - fore * (.058 + run * .026), lean + breath * .009 + rise * .022 * brace, -bank * .85 - transfer * (.044 - .020 * brace));
+      const lean = style.posture + .22*shove + .02 * motion
+        + (style.runLean * run - .045 * brace) * forwardTravel * (1 - Math.abs(sideLean));
+      // The rib cage inherits the pelvis rotation. Cancel it before adding the
+      // opposing shoulder swing, keeping the head steady through the stride.
+      const free = holdingPistol ? (1 - steadiness) * (1 - shove) * (1 - Math.sin(Math.PI * (reloadProgress ?? 0))) : 0;
+      const shoulderYaw = armSwing * style.shoulderTurn * (.18 + .82 * free);
+      const roll = transfer * style.sway * (.76 - .42 * brace) + sideLean * .078;
+      rotate(model.chest.node, torsoTwist + .30*shove - hipYaw - shoulderYaw,
+        lean + breath * .009 + rise * .022 * brace, -bank * .85 - transfer * style.sway - roll);
       packSwing += (fore - packSwing) * (1 - Math.exp(-delta * 9));
       rotate(model.pack.node, packSwing * .032, rise * .025, (fore - packSwing) * .045);
       model.pack.node.position.y = model.pack.bind.y - model.chest.bind.y + rise * .007 * run;
@@ -277,8 +280,8 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       const carry = (steadiness + brace * (.46 - .10 * rise)) * aimHeight;
       const aimed = carry * (1 - tilt);
       const lowered = (1 - carry) * (1 - tilt);
-      rotate(model.head.node, fore * .040 - .08 * aimed, -.78 * lean - .045 + rise * .009 + .16 * aimed,
-        -transfer * .038 - .16 * aimed);
+      rotate(model.head.node, .8 * shoulderYaw - .08 * aimed, -.78 * lean - .045 + rise * .009 + .16 * aimed,
+        .72 * roll - .16 * aimed);
       const draw = Math.min(1, Math.max(0, (reload - .16) / .28), Math.max(0, (.82 - reload) / .26));
       const travel = draw * draw * (3 - 2 * draw);
       for (let i = 0; i < model.limbs.length; i++) {
@@ -286,14 +289,11 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         const target = targets[i];
         target.hip.y += pelvisY;
         solveLeg(target.hip, target.ankle, target.rotation, pelvis.rotationQuaternion!, leg.hip.node, leg.knee.node, leg.ankle.node,
-          feet[i].heading - angle + leg.side * .07, feet[i].swing, run);
+          feet[i].heading - angle + leg.side * style.kneeOut, feet[i].swing, run);
         if (holdingPistol || holdingCarbine) continue;
         const support = leg.side < 0;
         // Both mitten centers follow their contacts as the carbine recoils.
-        if (support && selected === "pistol") {
-          rotate(leg.shoulder.node, .25 + .22 * tilt, -.30 - .6 * tilt + fore * .18, .16);
-          rotate(leg.elbow.node, 0, -.62 - .65 * tilt, 0);
-        } else if (support) {
+        if (support) {
           rotate(leg.shoulder.node, .666 + .026 * lowered + .011 * aimed + .14 * tilt,
             -1.056 - .11 * lowered - .12 * aimed + .151 * recoil + .61 * travel + .25 * pump, .07 + .091 * recoil);
           rotate(leg.elbow.node, 0, -.692 + .59 * lowered - .296 * aimed - .31 * recoil - .26 * tilt - .39 * pump, 0);
@@ -311,6 +311,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
         }
         rotate(leg.wrist.node, 0, .08, 0);
       }
+      model.liftHem();
       leftArm.shoulder.node.position.z = leftArm.shoulder.bind.z - model.chest.bind.z + (.035 + .035*ramp(shoveAge,shoveContactAt,.23))*shove;
       const stockClearance = holdingCarbine ? .13 + .055 * lowered : 0;
       rifle.position.set(.128 + .027 * lowered - .025 * aimed + (holdingCarbine ? .025 : 0),
@@ -327,7 +328,7 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
           .rotateByQuaternionToRef(rifleRotation, rifleGrip).addInPlace(rifle.position);
         reachLeft(rifleGrip, -1.38 + rifle.rotation.x, -.38);
       }
-      if (holdingPistol) posePistol(steadiness*(1-shove), fore, recoil, tilt, travel);
+      if (holdingPistol) posePistol(steadiness*(1-shove), armSwing, recoil, tilt, travel, style.arms);
       if (shove && contact) {
         model.chest.node.computeWorldMatrix(true).invertToRef(shoveInverse);
         Vector3.TransformCoordinatesToRef(contact,shoveInverse,palm);
@@ -343,7 +344,6 @@ export function createPlayer(scene: Scene, onFootfall: (contact: Footfall) => vo
       magazineMount.position.set(-.04 * travel, -.19 * travel, -.05 * travel);
       magazineMount.rotation.x = -.23 * travel;
       magazineMount.setEnabled(reload < .45 || reload > .55);
-      flash.setEnabled(recoil > .38);
     },
   };
 }

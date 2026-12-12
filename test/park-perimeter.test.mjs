@@ -41,22 +41,15 @@ test("Santa, supplies and the horde stay inside when running into a corner",()=>
   assert.ok(game.player.x>parkHalfSize-.5 && game.player.z>parkHalfSize-.5);
 });
 
-test("the compact park contains every destination and both woodland trailers",()=>{
-  const destinations = new Set();
-  let trailers = 0;
+test("each destination occurs exactly once inside the fence",()=>{
+  const destinations = [];
   for(let x=-outerParkCell;x<=outerParkCell;x++) for(let z=-outerParkCell;z<=outerParkCell;z++){
     const cell={x,z};
-    destinations.add(parkDistrict(cell));
-    if(plazaCenter(cell)) destinations.add("plaza");
-    const site=parkSite(cell);
-    if(site) destinations.add(site.kind);
-    for(const f of parkFixtures(cell)){
-      if(f.kind==="carousel") destinations.add(f.kind);
-      if(f.kind==="hotdogTrailer") trailers++;
-    }
+    const fixtures=parkFixtures(cell);
+    const landmark=fixtures.find(f=>["carousel","hotdogTrailer","fawn"].includes(f.kind));
+    destinations.push(parkSite(cell)?.kind ?? (plazaCenter(cell) ? "plaza" : landmark?.kind ?? parkDistrict(cell)));
   }
-  assert.deepEqual(destinations,new Set(["garden","lot","woodland","plaza","kiosk","parking","rink","roundRink","carousel"]));
-  assert.equal(trailers,2);
+  assert.deepEqual(destinations.sort(),["carousel","fawn","hotdogTrailer","kiosk","lot","parking","plaza","rink","roundRink"]);
 });
 
 test("Santa can start inside the perimeter even at the ends of each spawn list",()=>{

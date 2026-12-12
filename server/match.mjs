@@ -40,7 +40,7 @@ export class Match {
     this.forest=new WinterWorld(parkTree,woodedCell);
     this.treeFalls=[];
     this.walkable = parkCollision(this.snowmen,this.treeDamage,this.forest);
-    this.world = new Defense(this.walkable);
+    this.world = new Defense(this.walkable, Math.random, undefined, this.snowmen);
     Object.assign(this.world.player,santaStart());
     this.world.start();
     this.players = new Map();
@@ -59,6 +59,11 @@ export class Match {
     this.players.set(id,{id,hero,input:idle(),last:0});
     return true;
   }
+  throwGrenade(id,target) {
+    const hero=this.players.get(id)?.hero;
+    if (!this.over && hero && Number.isFinite(target?.x) && Number.isFinite(target?.z))
+      hero.throwGrenade(target,this.world);
+  }
   interact(id) {
     const hero = this.players.get(id)?.hero;
     if (hero?.health > 0 && !this.over) activateParkObject(this.parkActions,hero.player,this.world.elapsed);
@@ -72,7 +77,7 @@ export class Match {
     const team=live.map(p=>p.hero);
     for (const p of live) {
       if (Date.now()-p.last>500) p.input=idle();
-      let cars;
+      let scenery;
       const trace = (origin,facing,range,yaw=0,spreadPitch=0) => {
         const {victim,distance,dx,dz}=p.hero.traceShot(facing+yaw);
         const pitch=(p.input.pitch??0)+spreadPitch, horizontal=Math.cos(pitch);
@@ -81,8 +86,10 @@ export class Match {
         const victimHeight=victim && muzzle.y+Math.tan(pitch)*distance-heightAt(victim.x,victim.z);
         const inPath=victim && victimHeight>=0 && victimHeight<=2.1 && distance<=horizontal*range;
         const limit=inPath ? distance/horizontal : range;
-        cars??=chunksNear(origin,range+2.3).flatMap(parkFixtures).filter(f=>f.kind==="car");
-        const car=this.carDamage.pick(cars,muzzle,dir,limit);
+        scenery??=chunksNear(origin,range+2.3).flatMap(parkFixtures);
+        const car=this.carDamage.pick(scenery,muzzle,dir,limit);
+        const structure=this.snowmen.pickStructure(scenery,muzzle,dir,car?.distance ?? limit);
+        if(structure)return {muzzle,to:structure.point};
         if(car)return {muzzle,to:car.hit.point,carHit:car.hit};
         return {muzzle,to:{x:origin.x+dir.x*limit,y:muzzle.y+dir.y*limit,z:origin.z+dir.z*limit},
           contact:inPath?{zombie:victim,zone:{part:"body"}}:undefined};
@@ -109,6 +116,7 @@ export class Match {
     const w=this.world;
     return {players:Object.fromEntries([...this.players].map(([id,p])=>[id,p.hero.playerState()])),
       breaks:this.breaks.splice(0), treeFalls:this.treeFalls.splice(0), parkActions:this.parkActions, zombies:w.zombies, kills:w.kills, wave:w.wave, pending:w.pendingArrivals, seed:w.crowdSeed, over:this.over, won:w.phase === "won",
-      drops:{ammoCrate:w.ammoCrate,weaponDrop:w.weaponDrop,medkits:[...w.droppedMedkits],magazines:[...w.droppedMagazines]}, shots:this.shots.splice(0)};
+      grenadeFlights:w.grenadeFlights, grenadeBursts:w.grenadeBursts.splice(0),
+      drops:{grenade:w.grenadeDrop,ammoCrate:w.ammoCrate,weaponDrop:w.weaponDrop,medkits:[...w.droppedMedkits],magazines:[...w.droppedMagazines]}, shots:this.shots.splice(0)};
   }
 }

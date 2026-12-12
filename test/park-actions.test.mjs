@@ -4,7 +4,7 @@ import {activateParkObject, carouselAngle, nearbyParkObject} from "../src/park-a
 import {parkFixtures} from "../src/park-layout.ts";
 import {Match} from "../server/match.mjs";
 
-const carousel=parkFixtures({x:2,z:0}).find(f=>f.kind==="carousel");
+const carousel=parkFixtures({x:1,z:-1}).find(f=>f.kind==="carousel");
 const beside={x:carousel.x+2.6,z:carousel.z};
 test("carousel turns continuously and has no interaction prompt",()=>{
   assert.equal(nearbyParkObject(beside),undefined);

@@ -1,11 +1,10 @@
+import { zombieWardrobe } from "./zombie-wardrobe";
 import { riderGear } from "./rider-gear";
 import { riderPose, type RiderTrack } from "./rider-pose";
 import { createWeaponModel } from "./rifle";
-import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
-import { material } from "./materials";
 import { drawStick } from "./stick-model";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
-import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { createRagdoll } from "./ragdoll";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -13,7 +12,9 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { builder, courier, groundskeeper, uniforms, type Uniform } from "./zombie-uniforms";
-import { zombieGun, zombieProfession, zombieVariation } from "./zombie-variation";
+import { groundskeeperStyle, zombieGun, zombieProfession, zombieVariation } from "./zombie-variation";
+import { riseDuration, rushWarning } from "./zombie-hunt";
+import { landingTime } from "./zombie-balance";
 import { strikePose } from "./zombie-attack";
 import { carryShovelPose, hockeyStickPose } from "./hockey-stick";
 import { createGait, walkingPelvisHeight } from "./gait";
@@ -22,6 +23,7 @@ import { characterMaterial, broadFace, narrowFace, cloth, fleece, Outfit, plain,
 import { ramp, retreatSteps, shoveContactAt, shoveDuration } from "./shove";
 import { headFollowDelay, stumbleDuration, type HitZone, type Zombie } from "./defense";
 import { Ray } from "@babylonjs/core/Culling/ray";
+import type { SweepFoot } from "./snow-bank";
 import type { CastShadow } from "./winter-light";
 import { heightAt } from "./park-layout";
 
@@ -37,12 +39,21 @@ class ZombieTint extends MaterialPluginBase {
     if (stage !== "vertex") return null;
     return {
       CUSTOM_VERTEX_DEFINITIONS: "#ifdef INSTANCES\nattribute vec4 zombieTint;\n#endif",
-      CUSTOM_VERTEX_UPDATE_POSITION: "#if defined(INSTANCES) && defined(VERTEXCOLOR)\ncolorUpdated.rgb *= zombieTint.rgb;\n#endif",
+      // Alpha in the instance buffer stores settled powder, not opacity.
+      CUSTOM_VERTEX_UPDATE_POSITION: `
+        #if defined(INSTANCES) && defined(VERTEXCOLOR)
+          colorUpdated.rgb *= zombieTint.rgb;
+          #ifdef NORMAL
+            float powder = zombieTint.a * smoothstep(.36,.94,normalUpdated.y);
+            colorUpdated.rgb = mix(colorUpdated.rgb,vec3(.83,.9,.98),powder);
+          #endif
+        #endif
+      `,
     };
   }
 }
 
-export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: RiderTrack) {
+export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: RiderTrack, sweep?: SweepFoot) {
   const surface = characterMaterial(scene);
   new ZombieTint(surface);
   function template(name: string, draw: (mesh: Outfit) => void) {
@@ -50,7 +61,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     draw(geometry);
     const mesh = geometry.build(name,scene,surface);
     mesh.registerInstancedBuffer("zombieTint", 4);
-    mesh.instancedBuffers.zombieTint = new Color4(1,1,1,1);
+    mesh.instancedBuffers.zombieTint = new Color4(1,1,1,0);
     mesh.isVisible = false;
     return mesh;
   }
@@ -66,12 +77,21 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const jacket = template("zombie jacket", uniform.jacket);
     const head = template("hollow-cheeked face", mesh => {
       const skull: Section[] = [
-        [-.108,.048,.062,.032],[-.087,.077,.081,.027],[-.042,.093,.092,.019],
-        [.003,.096,.1,.016],[.036,.11,.105,.009],[.074,.108,.107,.002],
+        [-.108,.048,.062,.032],[-.087,.077,.081,.027],[-.042,.085,.088,.019],
+        [.003,.096,.1,.016],[.036,.11,.105,.009],[.074,.108,.107,.002],[.09,.107,.106,-.001],
         [.108,.111,.11,-.004],[.149,.107,.104,-.011],[.17,.096,.094,-.014],
       ];
-      const complexion = ["#f1efe6","#c8c0ab","#d8cebb"][headStyle];
-      mesh.panel(0,skull,null,complexion,face,{start:-Math.PI/2,span:Math.PI,sides:32,face:true,wrinkles:.006});
+      const complexion = Color3.FromHexString(["#c5d6c4","#acbcae","#cfbfbc"][headStyle]);
+      const bruise = Color3.FromHexString("#584252");
+      const driedBlood = Color3.FromHexString("#712524");
+      const skin = new Color3();
+      mesh.panel(0,skull,null,(v,a)=>{
+        const socket = Math.exp(-(((Math.abs(a)-.43)/.32)**2 + ((v-.70)/.09)**2));
+        const smear = Math.exp(-(((a-.23)/.46)**2 + ((v-.16)/.21)**2));
+        Color3.LerpToRef(complexion,bruise,socket*.82,skin);
+        Color3.LerpToRef(skin,driedBlood,smear,skin);
+        return skin;
+      },face,{start:-Math.PI/2,span:Math.PI,sides:32,face:true,wrinkles:.006});
       mesh.panel(0,skull,null,hair,fleece,{start:Math.PI/2,span:Math.PI,sides:18});
       mesh.panel(0,[[.141,.106,.106,-.009],[.16,.104,.102,-.012],
         [.187,.079,.084,-.014],[.204,.037,.041,-.015],[.208,.005,.006,-.015]],null,hair,fleece);
@@ -90,6 +110,32 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const shovel = uniform.shovel && template("snow shovel",uniform.shovel);
     return {jacket,head,sleeve,build,shovel};
   }
+
+  const scarf = template("knitted scarf",mesh=>{
+    // The wrap sits above the coat collar. Its short end follows the chest.
+    mesh.panel(0,[[.446,.149,.117,.01],[.465,.171,.141,.008],[.503,.15,.136,.014],
+      [.538,.121,.114,.022]],null,"#fffaf2",fleece,{sides:22,wrinkles:.064});
+    mesh.panel(0,[[.217,.042,.016,.151,.103],[.286,.046,.019,.15,.093],
+      [.4,.049,.022,.139,.082],[.48,.044,.028,.112,.064]],
+      null,"#ede6dc",cloth,{sides:12,boxiness:.5,frayedHem:.027});
+    mesh.panel(.098,[[.252,.047,.022,.151],[.265,.047,.022,.151]],null,"#958e81",plain,{sides:12});
+  });
+  const bandage = template("frayed sleeve wrap",mesh=>{
+    mesh.panel(0,[[-.244,.07,.068],[-.216,.073,.074],[-.174,.079,.08,-.003]],
+      null,"#d2c6ac",cloth,{sides:14,frayedHem:.019});
+    mesh.panel(0,[[-.224,.077,.078],[-.203,.079,.079]],null,"#92564a",cloth,{sides:14});
+  });
+
+  const jawTemplate = template("slack jaw",mesh=>{
+    mesh.panel(0,[[-.078,.016,.013,.048],[-.064,.042,.024,.052],[-.036,.05,.028,.052],
+      [-.014,.043,.022,.05]],null,"#863c37",plain,{sides:14});
+    mesh.panel(0,[[-.045,.037,.016,.069],[-.014,.041,.014,.067],[0,.03,.009,.063]],
+      null,"#321d25",plain,{sides:12});
+    for(const x of [-.023,-.011,.004,.016,.027]) {
+      mesh.panel(x,[[-.044,.005,.004,.083],[-.032+Math.abs(x)*.16,.004,.003,.082]],
+        null,"#d2bd98",plain,{sides:6});
+    }
+  });
 
   const [quilted, overcoat, vest, hood] = coats;
   function forearm(closed: boolean) {
@@ -174,7 +220,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     swat: makeKit(uniforms.swat, quilted, 2, 1.38),
     clown: makeKit(uniforms.clown, overcoat, 0), bearMascot: makeKit(uniforms.bearMascot, quilted, 2, 1.5),
     chef: makeKit(uniforms.chef, hood, 0), soldier: makeKit(uniforms.soldier, hood, 0),
-    police: makeKit(uniforms.police, overcoat, 1), doctor: makeKit(uniforms.doctor, overcoat, 1),
+    police: makeKit(uniforms.police, overcoat, 1),
     firefighter: makeKit(uniforms.firefighter, quilted, 2), hockeyPlayer: makeKit(uniforms.hockeyPlayer, quilted, 2),
   };
   const boot = template("worn boot", mesh => {
@@ -191,11 +237,6 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     mesh.panel(0,[[.061,.012,.042],[.083,.009,.057,.009],[.24,.008,.047,.015],
       [.32,.006,.029,.026],[.39,.003,.003,.044]],null,"#dbe6e8",plain,{boxiness:.8});
   });
-  const flare = CreateSphere("zombie muzzle flash",{diameter:1,segments:5},scene);
-  const flareMaterial = material(scene,"#ffe5a0","zombie muzzle flame");
-  flareMaterial.emissiveColor.set(1,.76,.32);
-  flare.material = flareMaterial;
-  flare.isVisible = false;
   const gunParts = new Map<"ak" | "pistol",{meshes:Mesh[];tip:Vector3}>();
   function mountGun(weapon: "ak" | "pistol", hand: TransformNode) {
     let parts = gunParts.get(weapon);
@@ -215,14 +256,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       instance.isPickable = false;
       cast(instance);
     }
-    const flash = flare.createInstance("zombie muzzle flame");
-    flash.parent = mount;
-    flash.position.copyFrom(parts.tip);
-    flash.position.z += .10;
-    flash.scaling.set(.17,.17,.30);
-    flash.isPickable = false;
-    flash.setEnabled(false);
-    return {mount,flash,tip:parts.tip};
+    return {mount,tip:parts.tip};
   }
   const stickTemplate = template("taped hockey stick", drawStick);
 
@@ -251,26 +285,47 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     const upperBody = new TransformNode("zombie upper body",scene);
     upperBody.parent = root;
     upperBody.scaling.x = buildWidth;
-    const tint = new Color4(1,1,1,1);
+    const wardrobe = zombieWardrobe(zombie.id,crowdSeed,kit === kits.chef || kit === kits.bearMascot);
+    const tint = new Color4(1,1,1,0);
+    const dyes: { base: readonly number[]; color: Color4 }[] = [];
+    function dye(base: readonly number[], snow = 0) {
+      const color = new Color4(base[0],base[1],base[2],snow);
+      dyes.push({base,color});
+      return color;
+    }
+    const coatTint = dye(wardrobe.jacket,wardrobe.snow);
+    const trouserTint = kit === kits.bearMascot ? coatTint : dye(wardrobe.trousers);
     let targeted = false;
-    function attach(part: Mesh, parent: TransformNode, x: number, y: number, z: number) {
+    function attach(part: Mesh, parent: TransformNode, x: number, y: number, z: number, color = tint) {
       const instance = part.createInstance(part.name);
-      instance.instancedBuffers.zombieTint = tint;
+      instance.instancedBuffers.zombieTint = color;
       instance.parent = parent;
       instance.position.set(x,y,z);
       cast(instance);
       return instance;
     }
-    const torso = attach(look.jacket,upperBody,0,.864,0);
-    const head = attach(headMesh,torso,0,.603,.054);
+    const torso = attach(look.jacket,upperBody,0,.864,0,coatTint);
+    const headTint = kit === kits.bearMascot ? coatTint : dye(wardrobe.headwear,wardrobe.snow);
+    const head = attach(headMesh,torso,0,.603,.054,headTint);
+    if (wardrobe.scarf && !kit) {
+      const wrap = attach(scarf,torso,0,0,0,dye(wardrobe.scarf));
+      wrap.scaling.x = wardrobe.side;
+    }
+    const jaw = zombie.biter ? attach(jawTemplate,head,0,-.028,.057) : undefined;
+    const jawTint = new Color4(1,1,1,0);
+    if (jaw) jaw.instancedBuffers.zombieTint=jawTint;
+    const shovel = look.shovel && !zombie.biter && groundskeeperStyle(zombie.id,crowdSeed) === "shovel"
+      ? attach(look.shovel,torso,0,0,0) : undefined;
     const limbs = ([-1,1] as const).map(side => {
-      const hip = attach(thigh,root,side*hipOffset*buildWidth,.836,0);
-      const knee = attach(shin,hip,0,-.394,0);
+      const hip = attach(thigh,root,side*hipOffset*buildWidth,.836,0,trouserTint);
+      const knee = attach(shin,hip,0,-.394,0,trouserTint);
       const ankle = attach(kit?.boot ?? boot,knee,0,-.356,0);
       ankle.scaling.x = 1 + (legWidth - 1) * .7;
       for (const joint of [hip,knee,ankle]) joint.rotationQuaternion = Quaternion.Identity();
-      const reaching = !look.shovel && kit !== kits.police && zombie.kind === "walker" && side === individual.side;
-      const shoulder = attach(look.sleeve,torso,side*(heavy ? .211 : .193),.421,-.005);
+      const reaching = zombie.biter || (!shovel && kit !== kits.police && zombie.kind === "walker" && side === individual.side);
+      const shoulder = attach(look.sleeve,torso,side*(heavy ? .211 : .193),.421,-.005,coatTint);
+      if (wardrobe.bandage && side === wardrobe.side && kit !== kits.bearMascot)
+        attach(bandage,shoulder,0,0,0).rotation.z = side*.065;
       const elbow = attach(kit?.forearm ?? (reaching ? reachHand : fist),shoulder,0,-.28,0);
       // Twist around the hanging forearm's own axis, then flex the elbow.
       // This keeps the knuckles on the outside as the arm swings.
@@ -291,7 +346,6 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     }
     const stick = kit?.hockeyStick ? attach(stickTemplate,torso,0,0,0) : undefined;
     const rider = zombie.ride && riderPose(zombie.ride,sports ??= riderGear(scene,cast),root,torso,head,limbs,individual.phase,riderTrack);
-    const shovel = look.shovel && attach(look.shovel,torso,0,0,0);
     const heldTool = stick ?? shovel;
     const poseStick = stick && hockeyStickPose(stick,limbs);
     const poseShovel = shovel && carryShovelPose(shovel,limbs);
@@ -313,6 +367,8 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
     let lastTime: number | undefined;
     let fallStart: number | undefined;
     let landed = false;
+    let hitSnow = false;
+    const restingBoot = Quaternion.Identity();
     let body: ReturnType<typeof createRagdoll> | undefined;
     const travel = Vector3.Zero();
     const bend = Vector3.Zero(), bendSpeed = Vector3.Zero();
@@ -343,7 +399,11 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         contactRay.origin.z += .055*Math.sin(heading);
         return contactRay.intersectsMesh(torso).pickedPoint ?? chestWorld;
       },
-      get barHeight() { return 2.1 * heightScale; },
+      get barHeight() {
+        const up = zombie.reel?.downUntil ? 1-ramp(zombie.reel.age,0,landingTime)
+          : zombie.rising===undefined ? 1 : ramp(zombie.rising,0,riseDuration);
+        return (.51+1.59*up)*heightScale;
+      },
       get position() { return root.position; },
       pick(ray: Ray) {
         if (body) return;
@@ -373,7 +433,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           return;
         }
         const local = angle - root.rotation.y;
-        const impulse = impactGain * (zone.part === "body" ? 15 : zone.part === "shoulder" ? 7 : 2);
+        const impulse = impactGain * (zone.part === "body" ? 21 : zone.part === "shoulder" ? 10 : 3.5);
         const twist = zone.part === "shoulder" ? -zone.side * Math.cos(local) * 10 : -.65 * impulse * (zombie.hitOffset ?? 0);
         bendSpeed.addInPlaceFromFloats(impulse * Math.cos(local), twist, -impulse * Math.sin(local));
         if (!("side" in zone)) return;
@@ -388,18 +448,18 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
       setTargeted(active: boolean) {
         targeted = active;
       },
-      fall(time: number) {
+      fall(time: number, finalHit = zombie) {
         this.setTargeted(false);
         if (body) return;
         if (lastTime === undefined) this.update(time, () => {});
         fallStart = time;
-        const angle = zombie.hitAngle ?? zombie.facing;
-        const elevation = zombie.hitElevation ?? 0;
+        const angle = finalHit.hitAngle ?? zombie.facing;
+        const elevation = finalHit.hitElevation ?? 0;
         const impact = new Vector3(Math.sin(angle) * Math.cos(elevation), Math.sin(elevation), Math.cos(angle) * Math.cos(elevation));
-        const side = (zombie.hitOffset ?? 0) * Math.cos(angle - zombie.facing);
+        const side = (finalHit.hitOffset ?? 0) * Math.cos(angle - zombie.facing);
         heldTool?.setParent(limbs[1].elbow, true);
         rider?.fall();
-        body = createRagdoll(root, torso, head, limbs, travel, impact, side, heightAt, zombie.hitZone);
+        body = createRagdoll(root, torso, head, limbs, travel, impact, side, heightAt, finalHit.hitZone);
         rider?.afterFall();
       },
       get falling() { return body !== undefined; },
@@ -407,14 +467,15 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         const shotAge = time-firedAt;
         const recoil = Math.max(0,1-shotAge/.15);
         if (firearm) {
-          firearm.flash.setEnabled(!body && shotAge < .075);
           firearm.mount.rotation.x = 1.53 - .11*recoil;
         }
         // Fallen zombies leave the simulation, so finish the same hit flash on the render clock.
         const remaining = fallStart === undefined ? zombie.flash : zombie.flash - (time - fallStart);
         const pulse = Math.max(0, Math.min(1, (remaining - .07) / .15));
         tint.set((targeted ? 1.48 : 1) + 1.65 * pulse,
-          (targeted ? 1.30 : 1) + .28 * pulse, (targeted ? 1.12 : 1) - .22 * pulse, 1);
+          (targeted ? 1.30 : 1) + .28 * pulse, (targeted ? 1.12 : 1) - .22 * pulse, 0);
+        for (const {color,base} of dyes)
+          color.set(base[0]*tint.r,base[1]*tint.g,base[2]*tint.b,color.a);
         if (body && fallStart !== undefined) {
           const age = time - fallStart;
           rider?.settle(Math.max(0,time-(lastTime ?? time)));
@@ -485,17 +546,29 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           rider.update(distance,dt,pitch+pitchBack,roll+rollBack,neckPitch,neckRoll,strike);
           return true;
         }
-        const resting = zombie.restingGroup !== undefined && !zombie.soundTarget;
+        const resting = zombie.searching || (zombie.restingGroup !== undefined && !zombie.soundTarget);
+        const fallAge = zombie.reel?.downUntil ? zombie.reel.age+attackAhead : undefined;
+        const rise = fallAge!==undefined ? 0 : zombie.rising===undefined ? 1
+          : Math.min(1,(zombie.rising+(zombie.rising ? attackAhead : 0))/riseDuration);
+        const sit = ramp(rise,.08,.58);
+        const stand = fallAge===undefined ? ramp(rise,.42,1) : 1-ramp(fallAge,.065,landingTime);
+        if (fallAge===undefined) hitSnow = false;
+        else if (!hitSnow && fallAge>=landingTime) {
+          hitSnow = true;
+          onLand(x-.29*Math.sin(heading),z-.29*Math.cos(heading),heading+Math.PI);
+        }
+        const warning = zombie.rush===undefined ? 0 : ramp(zombie.rush,0,.19)*(1-ramp(zombie.rush,rushWarning-.07,rushWarning+.1));
+        const charging = zombie.rush!==undefined && zombie.rush>=rushWarning;
         const feet = push ? gait.retreat(pose,heading,shoveAge,push,individual.side)
-          : gait.update(pose,heading,dt,running && !resting,false,grade);
-        const sprint = running ? gait.runBlend * gait.movement : 0;
+          : gait.update(pose,heading,dt,(running || charging) && !resting && !zombie.reel,rise<1,grade);
+        const sprint = gait.runBlend * gait.movement;
         const phase = gait.phase*Math.PI*2;
         const sway = Math.sin(phase)*gait.movement;
         const support = heavy || push ? gait.supportSide : 0;
         idleBlend += (Number(resting) - idleBlend) * (1 - Math.exp(-7 * dt));
         const idlePhase = time * idleTempo + variant * 2.39;
-        const rock = idleBlend * Math.sin(idlePhase);
-        const glance = idleBlend * Math.sin(.68 * idlePhase + variant);
+        const rock = stand * idleBlend * Math.sin(idlePhase);
+        const glance = stand * idleBlend * Math.sin(.68 * idlePhase + variant);
         const shiftX = .045 * rock - .16 * roll + .090 * support - (stumble?.side ?? 0) * buckle * .085;
         const leanSide = drag === undefined ? .2 : drag === 0 ? -1 : 1;
         root.position.set(pose.x,ground,pose.z);
@@ -510,6 +583,7 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
           const catchStep = stumble?.side === limb.side ? buckle : 0;
           const fx = foot.x + (limb.plantedAt.x - foot.x) * catchStep;
           const fz = foot.z + (limb.plantedAt.z - foot.z) * catchStep;
+          if (rise===1) sweep?.(foot,fx,fz,foot.lift*(1-catchStep),foot.heading);
           const forwardX = Math.sin(foot.heading), forwardZ = Math.cos(foot.heading);
           const heel = .095 * heightScale, toe = .187 * heightScale;
           const heelY = heightAt(fx - heel*forwardX, fz - heel*forwardZ);
@@ -545,11 +619,12 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         if (supported) preferredSupport -= sprint*Math.max(0, preferredSupport-cruisingHip);
         landingHeight -= sprint*Math.max(0, landingHeight-cruisingHip);
         const recoilDrop = .025*jolt + .047*rebound + .105 * buckle + .17 * Math.hypot(pitch,roll);
-        const hipY = supported
+        const walkingY = supported
           ? walkingPelvisHeight(pelvisHeight, preferredSupport - recoilDrop, plantedLimit, dt, gait.runBlend)
           : gait.airborneHeight(takeoffHeight, landingHeight - recoilDrop, .75*(1-.80*sprint));
-        if (supported) takeoffHeight = hipY;
-        pelvisHeight = hipY;
+        if (supported) takeoffHeight = walkingY;
+        pelvisHeight = walkingY;
+        const hipY = .145 + (walkingY-.145)*stand + .046*sit*(1-stand) - .083*warning;
         torso.position.y = hipY+.028;
         torso.position.x = shiftX;
         torso.position.z = shiftZ;
@@ -570,12 +645,47 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
         head.rotation.z += .72 * Math.tanh(neckRoll / .72);
         head.rotation.x -= .10 * Math.tanh(bendSpeed.x / 7);
         head.rotation.z -= .10 * Math.tanh(bendSpeed.z / 7);
+        const twitch = Math.max(0,Math.cos(idlePhase*1.91))**12 * Math.sin(idlePhase*16);
+        if (!heldTool && !gun) {
+          torso.rotation.x += .07 + .17*warning + .035*twitch;
+          head.rotation.y += .17*twitch + (zombie.searching ? .48*Math.sin(time*2.7) : 0);
+          head.rotation.z += individual.side*(.12+.11*warning) + .043*Math.sin(idlePhase*2);
+        }
+        if (jaw) {
+          const bite = zombie.attack ? ramp(strike,.75,1) : 0;
+          jaw.rotation.x = .16+stand*.075*Math.sin(idlePhase*4)+.52*warning+.42*windup+.31*sprint-.26*bite;
+          if (zombie.bloodied) jawTint.set(1.45,.38,.31,0);
+          torso.rotation.x += .24*strike;
+          torso.rotation.y *= 1-.72*strike;
+          head.rotation.x += .31*strike-.27*windup;
+        }
+        if (rise<1) {
+          // Lift the head first, fold the legs beneath the pelvis, then push up.
+          // During a fall the torso leads the pelvis, then the head catches up.
+          const back = fallAge===undefined ? 1-stand : ramp(fallAge,0,landingTime);
+          torso.rotation.x = (-1.56+2.17*sit)*back+(1-back)*torso.rotation.x;
+          torso.rotation.y *= stand;
+          torso.rotation.z *= stand;
+          head.rotation.x = .33*ramp(rise,0,.17)*(1-sit)+stand*head.rotation.x;
+          head.rotation.y = individual.side*.52*(1-sit)+stand*head.rotation.y;
+          head.rotation.z *= stand;
+          if (fallAge!==undefined) head.rotation.x += .27*Math.sin(Math.PI*stand);
+        }
         for (const limb of limbs) {
           const {side,hip,knee,ankle,shoulder,elbow} = limb;
           hip.position.y = hipY;
           const foot = feet[side < 0 ? 0 : 1];
+          if (rise<1) {
+            const fold = ramp(rise,side>0 ? .21 : .32,.72);
+            const slide = fallAge===undefined ? 1-stand : ramp(fallAge,.035,landingTime);
+            limb.target.x += (side*.16-limb.target.x)*slide;
+            limb.target.z += ((.684+.033*side)*(1-fold)+.302*fold-limb.target.z)*slide;
+            limb.target.y += (.095-limb.target.y)*slide;
+            Quaternion.RotationYawPitchRollToRef(.36*side*(1-fold),-1.23*(1-fold),0,restingBoot);
+            Quaternion.SlerpToRef(limb.sole,restingBoot,slide,limb.sole);
+          }
           solveLeg(hip.position,limb.target,limb.sole,upright,hip,knee,ankle,
-            running ? foot.heading - heading : 0,foot.swing,gait.runBlend*(1-.55*sprint));
+            running ? (foot.heading - heading)*stand : 0,foot.swing,gait.runBlend*(1-.55*sprint)*stand);
           const beat = side * drive * gait.movement * individual.armSwing;
           let upperPitch: number, elbowPitch: number;
           if (running && side === swingSide) {
@@ -604,7 +714,15 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
             shoulder.rotation.z += side*(.55*jolt + .23*rebound);
             shoulder.rotation.x -= .27*jolt;
           }
-          if (!heldTool && (windup || strike)) {
+          if (zombie.biter) {
+            const lead = side===strikingSide;
+            const reach = .37*warning + .67*windup + strike;
+            shoulder.rotation.x = -.87-(lead ? .46 : -.17)-.32*beat-.32*sprint;
+            shoulder.rotation.x += (-2.24-shoulder.rotation.x)*reach;
+            shoulder.rotation.y = side*(.25*windup-.31*strike);
+            shoulder.rotation.z = side*(.17+.4*windup+.09*twitch);
+            elbowPitch = -.34-.22*beat-.48*windup+.12*strike;
+          } else if (!heldTool && (windup || strike)) {
             const lead = side === strikingSide;
             // Blend from the actual gait, so a moving attacker keeps its opposite arm in stride.
             if (lead || heavy) {
@@ -617,6 +735,13 @@ export function zombieFactory(scene: Scene, cast: CastShadow, riderTrack?: Rider
             } else {
               shoulder.rotation.x += -.30 * windup + .42 * strike;
             }
+          }
+          if (rise<1) {
+            const brace = fallAge===undefined ? 0 : Math.sin(Math.PI*stand);
+            shoulder.rotation.x = (.15-.76*sit)*(1-stand)+shoulder.rotation.x*stand-.3*brace;
+            shoulder.rotation.y *= stand;
+            shoulder.rotation.z = side*((side===strikingSide ? .56 : .25)*(1-stand)+.55*brace)+shoulder.rotation.z*stand;
+            elbowPitch = -.14*(1-stand)+elbowPitch*stand;
           }
           limb.shoulderAge += dt;
           if (limb.shoulderAge < .5) {

@@ -75,7 +75,7 @@ function terrain(root: TransformNode, chunk: WorldChunk, surface: StandardMateri
   const ground = new Mesh("snow and frozen soil", root.getScene());
   data.applyToMesh(ground);
   const cell=chunkAt(chunk.origin), district=parkDistrict(cell), site=parkSite(cell);
-  const code=district==="forest" ? 7 : district==="woodland" ? 5 : district==="lot" ? 4 : site ? {roundRink:6,rink:1,parking:2,kiosk:3}[site.kind] : 0;
+  const code=plazaCenter(cell) ? 8 : district==="forest" ? 7 : district==="woodland" ? 5 : district==="lot" ? 4 : site ? {roundRink:6,rink:1,parking:2,kiosk:3}[site.kind] : 0;
   const siteData = new Float32Array(edge * edge * 3);
   if (code) {
     for (let i=0;i<siteData.length;i+=3) {
@@ -126,7 +126,7 @@ function granite(scene: Scene) {
 
 export function createWinterScenery(scene: Scene, world: World, player: Vector3, cameraAxis: Vector3, damage:TreeDamage, clock:()=>number, cast: CastShadow, effects: ReturnType<typeof createParkEffects>) {
   const soil = material(scene, "#ffffff", "winter terrain");
-  new ParkPaving(soil,effects.runningCars);
+  new ParkPaving(soil,effects.runningCars,player,effects.lanterns);
   const furnish = createParkFurniture(scene,cast,player,cameraAxis,effects);
   soil.diffuseTexture = new Texture(snowImage, scene);
   soil.bumpTexture = new Texture(snowRelief, scene);

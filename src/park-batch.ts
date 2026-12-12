@@ -18,6 +18,7 @@ export class Batch {
   private positions: number[] = [];
   private colors: number[] = [];
   private indices: number[] = [];
+  get hasGeometry() { return this.indices.length>0; }
   add(shape: VertexData, at: Vector3, size: Vector3, hex: string, rotation = Quaternion.Identity()) {
     const matrix = Matrix.Compose(size,rotation,at);
     const color = Color3.FromHexString(hex);

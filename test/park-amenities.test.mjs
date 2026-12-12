@@ -32,7 +32,7 @@ test("park amenities leave alleys and Christmas squares open", () => {
 });
 
 test("open skating ice has a circular edge and no boards", () => {
-  const cell = {x:-3,z:0};
+  const cell = {x:-1,z:-1};
   const site = parkSite(cell);
   assert.equal(site.kind,"roundRink");
   assert.ok(isRinkIce({x:site.x+roundRinkRadius-.01,z:site.z}));

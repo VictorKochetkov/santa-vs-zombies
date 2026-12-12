@@ -4,7 +4,7 @@ import { blocksPassage, heightAt, parkDistrict, parkFixtures, parkTree, pathEdge
 import { WinterWorld } from "../src/world.ts";
 const sampleRadius = 6;
 
-test("both woodland hot dog trailers have a level pitch and an accessible serving window", () => {
+test("the woodland hot dog trailer has a level pitch and an accessible serving window", () => {
   const woods = c => parkDistrict(c) === "woodland";
   const world = new WinterWorld(parkTree, woods);
   let count = 0;
@@ -26,5 +26,5 @@ test("both woodland hot dog trailers have a level pitch and an accessible servin
       }
     }
   }
-  assert.equal(count, 2);
+  assert.equal(count, 1);
 });

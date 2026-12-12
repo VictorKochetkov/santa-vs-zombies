@@ -9,7 +9,7 @@ test("the woodland trail curves between clear entrances and supports a denser gr
   const world = new WinterWorld(parkTree,c=>parkDistrict(c)==="woodland");
   assert.ok(world.get(cell).trees.length>=10);
   let min=Infinity,max=-Infinity;
-  for(let w=-chunkSize/2;w<=chunkSize/2;w+=.25) {
+  for(let w=-chunkSize/2;w<chunkSize/2;w+=.25) {
     const z=cz+w,x=cx+avenueBend(z)+6.4*trailBend(w);
     assert.ok(pathEdge(x,z)<-1.6);
     const h=heightAt(x,z);min=Math.min(h,min);max=Math.max(h,max);

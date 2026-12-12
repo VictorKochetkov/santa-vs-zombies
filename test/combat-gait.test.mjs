@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createGait } from "../src/gait.ts";
+import { playerMotion } from "../src/player-motion.ts";
 
 test("a boot rolls backwards when retreating and stays flat in a pure strafe", () => {
   const traces = [[0, 1], [0, -1], [1, 0]].map(([x,z]) => {
@@ -120,12 +121,13 @@ test("Santa's boots stay in separate lanes during sustained side runs in either 
   }
 });
 
-test("Santa brakes on the outside boot and steps clear when reversing a lateral run", () => {
+for (const [character, style] of Object.entries(playerMotion)) {
+test(character + " brakes on the outside boot and steps clear when reversing a lateral run", () => {
   for (const fps of [30, 60, 120]) {
     const dt = 1 / fps;
     for (const side of [-1, 1]) {
       for (const offset of [0, .08, .17, .24, .33, .42]) {
-        const gait = createGait(undefined, { legLength:.82, halfWidth:.129, strideScale:.87, lateralSteps:true, runStance:.26 });
+        const gait = createGait(undefined, { legLength:.82, lateralSteps:true, ...style.gait });
         const point = {x:0, z:0};
         const reversal = Math.round((1.1 + offset) * fps);
         let speed = 0, heading = 0, peakLoad = 0, held = 0;
@@ -156,6 +158,7 @@ test("Santa brakes on the outside boot and steps clear when reversing a lateral 
     }
   }
 });
+}
 
 test("Santa and a runner sustain longer strides at their gameplay speeds", () => {
   for (const [speed, profile] of [

@@ -1,3 +1,4 @@
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { cloth, fleece, plain, type Outfit, type Section } from "./character-surface";
 
 type Uniform = {
@@ -20,7 +21,16 @@ function jacket(mesh: Outfit, color: string, hem: number, full = false) {
     [.462,.203,.124,-.026],[.49,.129,.097],[.507,.066,.059,.006],
   ];
   if (full) for (const section of shape) { section[1] *= 1.08; section[2] *= 1.12; }
-  mesh.panel(0,shape,null,color,cloth,{sides:28,wrinkles:.043,frayedHem:.026});
+  // Soaked, ragged hem and a dried stain running down one lapel.
+  const fabric = Color3.FromHexString(color);
+  const stain = Color3.FromHexString("#622f26");
+  const tint = new Color3();
+  mesh.panel(0,shape,null,(v,angle) => {
+    const run = Math.exp(-(((angle - .38 + .15*v) / (.09 + .24*v)) ** 2));
+    const blotch = run * Math.max(0, v - .18) * (.78 + .2*Math.sin(29*angle + 12*v));
+    Color3.LerpToRef(fabric,stain,blotch,tint);
+    return tint.scaleInPlace(.57 + .43*Math.min(1, v*5 + .14*Math.cos(9*angle)));
+  },cloth,{sides:28,wrinkles:.055,frayedHem:.046});
   mesh.panel(0,[[.472,.064,.06,.025],[.509,.071,.061,.041],[.555,.066,.059,.055]],
     null,"#928979",plain);
 }
@@ -228,44 +238,6 @@ const chef: Uniform = {
   },
   sleeve(mesh) {
     mesh.panel(0,[[-.29,.065,.063,.003],[-.241,.074,.073,.003]],null,"#d6ceba",cloth);
-  },
-};
-
-const porcelain = "#f4f1e4", scrub = "#498f93", tubing = "#293b45";
-const doctor: Uniform = {
-  sleeveColor: porcelain, trousers: scrub,
-  jacket(mesh) {
-    mesh.panel(0,[[-.128,.168,.113],[.09,.153,.12],[.294,.169,.133],
-      [.408,.181,.113,-.012],[.458,.13,.087],[.487,.073,.062,.015]],null,scrub,cloth);
-    mesh.panel(0,[[.472,.064,.06,.025],[.509,.071,.061,.041],[.555,.066,.059,.055]],
-      null,"#928979",plain);
-    // Leave the coat open down the front so the scrubs show between the tails.
-    mesh.panel(0,[[-.48,.239,.159,-.018],[-.39,.233,.158,-.013],[-.12,.207,.15,-.012],
-      [.07,.186,.143],[.28,.197,.15],[.41,.227,.153,-.014],[.47,.195,.129,-.018],[.50,.094,.084]],
-      null,porcelain,plain,{start:.29,span:2*Math.PI-.58,sides:32,frayedHem:.046});
-    for (const side of [-1,1]) {
-      mesh.panel(0,[[.18,.012,.008,.157,side*.046],[.32,.031,.011,.158,side*.055],
-        [.38,.047,.013,.142,side*.081],[.405,.027,.014,.134,side*.078],
-        [.47,.034,.023,.095,side*.071],[.49,.018,.025,.061,side*.064]],null,"#fffcf0",plain);
-      mesh.panel(side*.117,[[-.085,.054,.009,.113],[-.064,.061,.013,.117],[.055,.058,.013,.112]],
-        null,"#dad9cc",cloth,{boxiness:.48});
-    }
-    // A hanging stethoscope and a clipped ID sit proud of the lapels.
-    mesh.panel(0,[[.19,.01,.009,.165,-.08],[.23,.009,.009,.163,-.098],[.36,.009,.009,.151,-.11],
-      [.435,.009,.009,.118,-.104],[.492,.009,.01,.063,-.075]],null,tubing,plain,{sides:8});
-    mesh.panel(0,[[.188,.009,.009,.166,-.08],[.196,.01,.009,.169,-.056],[.24,.009,.009,.17,-.045],
-      [.30,.009,.009,.164,-.055]],null,tubing,plain,{sides:8});
-    mesh.panel(-.055,[[.282,.016,.009,.165],[.299,.022,.012,.167],[.318,.015,.009,.16]],null,"#acb8b8",plain);
-    mesh.panel(.104,[[.212,.031,.008,.132],[.27,.031,.009,.129]],null,"#508497",plain,{boxiness:.28});
-  },
-  headwear(mesh) {
-    mesh.panel(0,[[.083,.116,.12],[.107,.127,.131],[.162,.13,.135,-.005],
-      [.207,.111,.115,-.011],[.228,.065,.078,-.015]],null,scrub,cloth,{wrinkles:.058});
-    mesh.panel(0,[[-.083,.068,.042,.078],[-.061,.091,.053,.079],[-.014,.096,.049,.079],
-      [.002,.076,.031,.088]],null,"#a4d3cb",cloth,{boxiness:.75});
-  },
-  sleeve(mesh) {
-    mesh.panel(0,[[-.294,.066,.064],[-.251,.071,.071]],null,"#d1dcd6",cloth);
   },
 };
 
@@ -522,5 +494,5 @@ function racingSuit(cyclist: boolean, skater = false): Uniform {
   };
 }
 
-export const uniforms = { skater: racingSuit(false,true), skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, welder, swat, chef, soldier, police, doctor, firefighter, hockeyPlayer };
+export const uniforms = { skater: racingSuit(false,true), skier: racingSuit(false), cyclist: racingSuit(true), clown, bearMascot, welder, swat, chef, soldier, police, firefighter, hockeyPlayer };
 export type { Uniform };

@@ -1,6 +1,7 @@
 import type { Bone } from "@babylonjs/core/Bones/bone";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
+import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
@@ -27,9 +28,31 @@ export const fleece: Patch = [.166,.004,.330,.495];
 export const cloth: Patch = [.334,.004,.482,.495];
 export const plain: Patch = [.490,.23,.4955,.26];
 
-export function characterMaterial(scene: Scene) {
+// Broad sky reflection at grazing angles on wool, hair and worn leather.
+class WinterSheen extends MaterialPluginBase {
+  constructor(surface: StandardMaterial) {
+    super(surface, "WinterSheen", 130);
+    this._enable(true);
+  }
+
+  override getCustomCode(stage: string) {
+    if (stage !== "fragment") return null;
+    return {
+      CUSTOM_FRAGMENT_BEFORE_FOG: `
+        float grazing = 1.0 - clamp(abs(dot(normalW,viewDirectionW)),0.0,1.0);
+        float skyWeight = smoothstep(-.45,.65,normalW.y);
+        color.rgb += vec3(.105,.155,.22) * grazing*grazing * skyWeight;
+      `,
+    };
+  }
+}
+
+export function characterMaterial(scene: Scene, texture = atlas) {
   const surface = material(scene, "#ffffff", "character fabric and skin");
-  surface.diffuseTexture = new Texture(atlas, scene);
+  new WinterSheen(surface);
+  surface.diffuseTexture = new Texture(texture, scene);
+  // Diffuse bounce from the snow keeps shaded clothing legible.
+  surface.emissiveColor.set(.078,.076,.089);
   surface.specularColor.set(.035,.032,.03);
   surface.specularPower = 28;
   surface.backFaceCulling = false;

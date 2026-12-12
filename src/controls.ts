@@ -1,4 +1,4 @@
-export function controls(canvas: HTMLCanvasElement, reload: () => void, cycleWeapon: () => void, pause: () => void, interact: () => void, playing: () => boolean) {
+export function controls(canvas: HTMLCanvasElement, reload: () => void, cycleWeapon: () => void, pause: () => void, interact: () => void, playing: () => boolean, throwGrenade: (cursor?: {x:number;y:number}) => void) {
   const keys = new Set<string>();
   const stick = document.querySelector<HTMLElement>("#joystick")!;
   const knob = document.querySelector<HTMLElement>("#stick")!;
@@ -23,6 +23,7 @@ export function controls(canvas: HTMLCanvasElement, reload: () => void, cycleWea
     if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.code)) e.preventDefault();
     if (e.code === "KeyE" && !e.repeat) interact();
     if (e.code === "KeyR" && !e.repeat) reload();
+    if (e.code === "KeyG" && !e.repeat) throwGrenade(cursor);
     if (e.code === "KeyQ" && !e.repeat) cycleWeapon();
     keys.add(e.code);
   });

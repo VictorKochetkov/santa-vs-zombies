@@ -28,7 +28,7 @@ export function createSnowDebris(p:Point, dir:Point & {y:number},root:TransformN
 
 export function flyDebris(parts:{
   mesh:ReturnType<Batch["build"]>;origin:ReturnType<typeof v>;velocity:ReturnType<typeof v>;
-  spin:number;clearance:number;restRoll?:number; initialYaw?:number;
+  spin:number;clearance:number;restRoll?:number; initialYaw?:number; initialRoll?:number; delay?:number; rebound?:number;
 }[]) {
   const pieces=parts.map(part=>{
     const {origin,velocity,clearance}=part;
@@ -39,18 +39,27 @@ export function flyDebris(parts:{
       if(origin.y+velocity.y*t-6*t*t > heightAt(origin.x+velocity.x*t,origin.z+velocity.z*t)+clearance)low=t;
       else high=t;
     }
-    return {...part,land:high};
+    const hop=(part.rebound??0)*(12*high-velocity.y)/6;
+    return {...part,land:high,hop};
   });
-  const end=Math.max(...pieces.map(piece=>piece.land));
+  const end=Math.max(...pieces.map(piece=>piece.land+piece.hop+(piece.delay??0)));
   return {
     pose(age:number) {
-      for(const {mesh,origin,velocity,spin,land,restRoll,initialYaw=0} of pieces) {
-        const t=Math.min(age,land);
+      for(const {mesh,origin,velocity,spin,land,hop,restRoll,initialYaw=0,initialRoll=0,delay=0,clearance} of pieces) {
+        const t=Math.max(0,Math.min(age-delay,land));
         mesh.position.set(origin.x+velocity.x*t,origin.y+velocity.y*t-6*t*t,origin.z+velocity.z*t);
         if(restRoll===undefined)mesh.rotation.set(spin*t,.45*spin*t,.23*spin*t);
         else {
           const phase=t/land;
-          mesh.rotation.set(Math.sin(Math.PI*phase)*spin*.35,initialYaw+spin*t,restRoll*phase);
+          mesh.rotation.set(Math.sin(Math.PI*phase)*spin*.35,initialYaw+spin*t,initialRoll*(1-phase)+restRoll*phase);
+        }
+        if(hop>0 && t===land) {
+          const u=Math.min(hop,age-delay-land);
+          const slide=.42*u*(1-.5*u/hop);
+          mesh.position.x+=velocity.x*slide;
+          mesh.position.z+=velocity.z*slide;
+          mesh.position.y=heightAt(mesh.position.x,mesh.position.z)+clearance+6*u*(hop-u);
+          mesh.rotation.y+=spin*slide;
         }
       }
       return age<end;

@@ -12,10 +12,10 @@ export const lensParts=[
   {x:.704,y:.70,z:2.124,width:.066,height:.10,depth:.019,lit:"#d98a50",unlit:"#865c42"},
 ] as const;
 export type CarHit = {key:string; pane?:number; headlight?:Headlight; point:V3; normal:V3};
-export type Damage = {panes:number[]; holes:CarHit[]; brokenLights?:Headlight[]};
+export type Damage = {panes:number[]; holes:CarHit[]; stalled?:boolean; brokenLights?:Headlight[]};
 // Bit 0 is the lamp at negative local X, bit 1 is the one at positive local X.
 export function litHeadlights(running:boolean,damage?:Damage) {
-  if(!running)return 0;
+  if(!running || damage?.stalled)return 0;
   return (damage?.brokenLights?.includes("left")?0:1) | (damage?.brokenLights?.includes("right")?0:2);
 }
 export const carKey = (p:Point) => p.x+":"+p.z;
@@ -154,6 +154,8 @@ export class CarDamage {
       if(state.holes.some(h=>Math.hypot(h.point.x-hit.point.x,h.point.y-hit.point.y,h.point.z-hit.point.z)<.025))return;
       if(state.holes.length>=48)state.holes.shift();
       state.holes.push(hit);
+      // A wreck stays disabled even after old cosmetic marks leave the bounded buffer.
+      if(state.holes.length>=8)state.stalled=true;
     }
     this.byCar.set(hit.key,state);
     this.changed?.(hit.key);

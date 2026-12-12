@@ -1,3 +1,4 @@
+import { parkModel } from "./park-models";
 import { tr } from "./locale.ts";
 import { paneCenter,paneHeight,topRadius,bottomRadius } from "./lamp-glass";
 import { parkFence } from "./park-fence";
@@ -8,18 +9,20 @@ import { carousel } from "./carousel";
 import type { createParkEffects } from "./park-effects";
 import { drawParkDetail, postboxSign } from "./park-details";
 import { Batch, box, cylinder, sphere, v } from "./park-batch";
-import { parkedCar } from "./park-cars";
+import { carContactShadows, parkedCar } from "./park-cars";
 import { kiosk, rinkBoard, kioskSigns } from "./park-amenities";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { CreateCylinderVertexData } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { collapse } from "./structure-debris";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { heightAt, parkDistrict, parkSite, plazaCenter, parkFixtures, type ParkFixture } from "./park-layout";
 import { chunkSeed, randomGenerator, chunkAt, type Point } from "./world";
-import { applyCameraCutout, material } from "./materials";
+import { ParkFrost, applyCameraCutout, material } from "./materials";
 import type { CastShadow } from "./winter-light";
 
 const glass = CreateCylinderVertexData({diameterTop:1,diameterBottom:.65,height:1,tessellation:6});
@@ -104,10 +107,17 @@ function bench(item: ParkFixture, batch: Batch) {
     const d=.239+.029*i;
     batch.add(box,at(d,.73+.159*i,0),v(.072,.127,2.03),benchWoods[i]);
   }
-  batch.add(box,at(-.147,.526,-.52),v(.16,.025,.78),"#d8e2de");
+  // Snow collects against the back slats and at the sheltered ends of the seat.
+  batch.add(sphere,at(.14,.525,0),v(.27,.114,1.98),snow);
+  for (const end of [-1,1]) {
+    const depth=.12+.04*Math.sin(x+end*z);
+    batch.add(sphere,at(-.05,.524,end*.71),v(.45,depth,.55),snow);
+    batch.add(sphere,at(.09,.018,end*.67),v(.78,.24,.54),"#becacf");
+  }
   for (const l of [-.67,.67])
     for (const h of [.73,.889]) batch.add(sphere,at(.19,h,l),v(.035,.048,.048),brass);
-  batch.add(box,at(.268,.962,0),v(.081,.022,2.01),snow);
+  batch.add(box,at(.268,.965,0),v(.094,.031,2.01),snow);
+  batch.add(sphere,at(.268,.979,-.18),v(.112,.057,1.65),snow);
 }
 
 function parkingPanel(solid:Batch,x:number,y:number,z:number) {
@@ -130,7 +140,19 @@ function furnitureDebris(item:ParkFixture,dir:Point & {y:number},root:TransformN
       velocity:v(dir.x*speed+(random()-.5)*.8,1+random()*1.7+dir.y*.6,dir.z*speed+(random()-.5)*.8),
       spin:(random()-.5)*5,clearance,restRoll});
   }
-  if(item.kind==="parkingSign") {
+  if(item.kind==="map") {
+    for(const side of [-1,1]) {
+      const post=new Batch(), panel=new Batch();
+      post.rod(v(0,-1,0),v(0,1,0),.089,iron);
+      toss(post,0,1,side*.60,.045,Math.PI/2);
+      panel.add(box,v(0,0,0),v(.113,1.33,.70),iron);
+      for(const face of [-1,1]) {
+        panel.add(box,v(face*.06,0,-side*.035),v(.01,1.18,.63),"#698b76");
+        panel.add(box,v(face*.067,0,-side*.23),v(.01,1.18,.05),"#e5dcc1");
+      }
+      toss(panel,0,1.40,side*.35,.073,side*Math.PI/2);
+    }
+  } else if(item.kind==="parkingSign") {
     const panel=new Batch(), post=new Batch();
     parkingPanel(panel,0,0,0);
     toss(panel,0,2,0,.059,Math.PI/2);
@@ -301,6 +323,12 @@ function wayfinding(scene: Scene) {
 
 export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vector3, cameraAxis: Vector3, effects: ReturnType<typeof createParkEffects>) {
   const paint=material(scene,"#ffffff","painted iron and wood");
+  new ParkFrost(paint);
+  paint.specularColor.set(.065,.077,.09);
+  paint.specularPower=30;
+  const contact=material(scene,"#000000","vehicle occlusion");
+  contact.disableLighting=true;
+  contact.emissiveColor.set(.028,.038,.058);
   const glow=material(scene,"#ffffff","festive lights");
   glow.disableLighting=true; glow.emissiveColor.set(1,1,1);
   // StandardMaterial modulates its emissive contribution by the vertex colors.
@@ -310,10 +338,15 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
   const pointTo=wayfinding(scene);
   const signs = kioskSigns(scene);
   const postal = postboxSign(scene);
+  function castFixture(model:Mesh) {
+    cast(model);
+    for(const part of model.getChildMeshes()) if(part.material?.name!=="Bulbs") cast(part);
+  }
   return (origin:Point,root:TransformNode) => {
     const cell=chunkAt(origin),items=parkFixtures(cell);
     if (!items.length) return;
     const solid=new Batch(),lit=new Batch();
+    carContactShadows(items.filter(item=>item.kind==="car"),root,contact);
     parkFence(cell,solid);
     for(const item of items) {
       if(item.kind==="lamp") {
@@ -326,27 +359,49 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
       else if (item.kind==="reindeer" || item.kind==="fawn") lightReindeer(item,solid,lit);
       else if (item.kind==="sleigh") holidaySleigh(item,solid,lit);
       else if (item.kind === "hotdogTrailer") hotdogTrailer(item,solid,lit,signs[2],root);
-      else if (item.kind === "kiosk") kiosk(item, solid, lit, signs, root);
-      else if (item.kind === "carousel") {
-        const ride=carousel(item,solid,lit,root,paint);
-        cast(ride); effects.track(ride);
+      else if (item.kind==="kiosk" || item.kind==="carousel") {
+        const whole=new TransformNode(item.kind+" structure",scene);
+        whole.parent=root;
+        const frame=new Batch(),lamps=new Batch();
+        let ride:Mesh|undefined, fascia:Mesh|undefined;
+        if(item.kind==="kiosk") {
+          const stall=kiosk(item,frame,lamps,signs,whole);
+          if(stall.model)castFixture(stall.model);
+          fascia=stall.fascia.build(whole,"hanging fascia",paint);
+          fascia.unfreezeWorldMatrix();
+          fascia.position.copyFrom(stall.position);
+          stall.sign.position.subtractInPlace(stall.position);
+          stall.sign.parent=fascia;
+          cast(fascia);
+        } else {
+          ride=carousel(item,frame,lamps,whole,paint);
+          castFixture(ride);
+        }
+        cast(frame.build(whole,item.kind+" fittings",paint));
+        if(lamps.hasGeometry)lamps.build(whole,"Bulbs",glow);
+        effects.trackPower(item,whole,ride,fascia);
+        effects.trackBreakable(item,whole,dir=>collapse(item,dir,root,paint,cast,ride?.rotation.y??0));
       }
-      else if (item.kind === "car") effects.trackCar(item,parkedCar(item,solid,lit,root,paint,glow,effects.damage),root);
+      else if (item.kind === "car") effects.trackCar(item,parkedCar(item,solid,root,paint,glow,effects.damage),root);
       else if (item.kind === "board") rinkBoard(item, solid);
       else if (item.kind === "spruce") decorateSpruce(item, solid, lit);
       else if (item.kind === "map") {
         const {x,z}=item, y=heightAt(x,z);
-        for(const offset of [-.6,.6]) solid.rod(v(x,heightAt(x,z+offset)-.02,z+offset),v(x,y+2.03,z+offset),.089,iron);
-        solid.add(box,v(x,y+1.4,z),v(.113,1.33,1.41),iron);
-        solid.add(box,v(x,y+2.09,z),v(.23,.071,1.55),snow);
+        const stand=new Batch();
+        for(const offset of [-.6,.6]) stand.rod(v(x,heightAt(x,z+offset)-.02,z+offset),v(x,y+2.03,z+offset),.089,iron);
+        stand.add(box,v(x,y+1.4,z),v(.113,1.33,1.41),iron);
+        stand.add(box,v(x,y+2.09,z),v(.23,.071,1.55),snow);
+        const intact=stand.build(root,"map stand",paint);
+        cast(intact);
         for (const face of [-1, 1]) {
           const panel = CreatePlane("park map", {width: 1.26, height: 1.18}, scene);
           panel.position.set(x - face * .067, y + 1.41, z);
           panel.rotation.y = face * Math.PI / 2;
           panel.material = guide;
-          panel.parent = root;
+          panel.parent = intact;
           panel.isPickable = false;
         }
+        effects.trackBreakable(item,intact,dir=>furnitureDebris(item,dir,root,paint,cast));
       } else if (item.kind==="postbox") {
         const body=new Batch(), trim=new Batch();
         const plaque=drawParkDetail(item,body,trim,root,postal);
@@ -357,14 +412,19 @@ export function createParkFurniture(scene: Scene, cast: CastShadow, player: Vect
         effects.trackBreakable(item,intact,dir=>furnitureDebris(item,dir,root,paint,cast));
       } else if (item.kind==="snowman" || item.kind==="bench" || item.kind==="parkingSign") {
         const figure=new Batch();
-        if(item.kind==="bench")bench(item,figure);
+        const model=item.kind==="bench"
+          ? parkModel("Bench",root,v(item.x,heightAt(item.x,item.z),item.z),item.side)
+          : undefined;
+        if(item.kind==="bench") {
+          if(!model)bench(item,figure);
+        }
         else if(item.kind==="parkingSign") {
           const y=heightAt(item.x,item.z);
           figure.rod(v(item.x,y-.05,item.z),v(item.x,y+2.25,item.z),.075,"#829093");
           parkingPanel(figure,item.x,y+2,item.z);
         } else drawParkDetail(item,figure,lit,root,postal);
-        const intact=figure.build(root,item.kind,paint);
-        cast(intact);
+        const intact=model ?? figure.build(root,item.kind,paint);
+        castFixture(intact);
         effects.trackBreakable(item,intact,direction=>item.kind==="snowman"
           ? createSnowDebris(item,direction,root,paint,cast)
           : furnitureDebris(item,direction,root,paint,cast));

@@ -42,6 +42,7 @@ ws.on("connection",(socket,req)=>{
       const input=inputFrom(data);
       if(!input) return;
       p.input=input;p.last=Date.now();
+      if(data.grenade)room.match.throwGrenade(id,data.grenade);
       if(data.interact===true)room.match.interact(id);
       if(data.reload===true)p.hero.reload();
       if(data.cycle===true)p.hero.cycleWeapon();

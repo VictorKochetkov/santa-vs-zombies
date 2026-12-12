@@ -1,0 +1,77 @@
+#album-open {
+  display:flex; align-items:center; gap:14px; width:100%; max-width:350px;
+  padding:8px 0; margin-top:14px; text-align:left; font:14px Georgia,serif;
+  color:var(--ink); border:0; border-block:1px dashed #997d61; background:none;
+}
+#album-open:hover { background:#ad85441c }
+.career-meta { display:grid; gap:4px; flex:1 }
+.career-meta strong { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:5px }
+.career-meta small, #run-result small { font: bold 12px/1.3 var(--type) }
+.career-meta progress { width:100%; height:5px; accent-color:var(--ink) }
+.career-meta span { color:var(--red); font-weight:bold }
+#run-result { display:grid; gap:6px; margin:0 0 14px; font:16px Georgia,serif }
+#run-result strong { font-size:23px }
+#run-result b { color:var(--red); line-height:1.25 }
+main:is([data-mode="lost"],[data-mode="won"]) .brief { padding:clamp(16px,2.4vw,32px); max-height:84dvh }
+main:is([data-mode="lost"],[data-mode="won"]) h1 { font-size:clamp(30px,4vw,50px) }
+main:is([data-mode="lost"],[data-mode="won"]) .postmark { width:44px; height:50px }
+main:is([data-mode="lost"],[data-mode="won"]) #description { margin:10px 0; font-size:14px }
+#album {
+  background:var(--stock); color:var(--ink); width:min(860px,94vw);
+  padding:16px; border:0; border-top:7px solid transparent; border-image:var(--airmail) 7;
+  box-shadow:0 16px 70px #00151199; max-height:94dvh; overscroll-behavior:contain;
+}
+#album::backdrop { background:#091f21b8 }
+.album-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px }
+.album-head h2 { margin:0; font:bold clamp(19px,3vw,27px) Georgia,serif }
+.close-album { width:40px; height:40px; border:0; color:var(--paper); background:var(--ink); font-size:26px }
+.album-body { display:grid; grid-template-columns: minmax(0, 4fr) minmax(0,5fr); gap:16px }
+.night-card, #album-open .fir {
+  background: radial-gradient(#fcf4d77d 1px,transparent 1.5px) 0 0 / 43px 53px,
+    radial-gradient(ellipse at 55% 60%,#518176,#12383a 82%);
+  color:var(--paper);
+}
+.night-card { display:grid; justify-items:center; align-content:center; outline:1px solid #e3c68780; outline-offset:-6px; padding:14px }
+.fir { position:relative; display:block; width:100%; max-width:min(330px,50vh); line-height:0 }
+#album-open .fir { width:61px; border:3px solid var(--paper); outline:1px dashed #987a60; transform:rotate(-4deg); margin-left:4px }
+.fir :is(i,button,span) {
+  position:absolute; transform:translate(-50%,-50%); border:0; padding:0;
+  display:grid; place-items:center; width:9%; aspect-ratio:1; border-radius:50%;
+  color:#fff3cd; background:radial-gradient(circle at 35% 25%,#fff9db 1%,var(--tint) 32%,#451814 115%);
+  box-shadow:0 1px 3px #001814; font:15px/1 Georgia,serif;
+}
+.fir i { background:#082d2780; width:4%; box-shadow:none; border:1px dashed #f2deac68 }
+.fir span { font-size:0 }
+.fir [data-index="0"] { background:none; box-shadow:none; color:#ffd173; font-size:32px; text-shadow:0 0 12px #ffcb51 }
+#album-open .fir [data-index="0"] { font-size:9px }
+.fir button:hover, .fir button[aria-pressed="true"] { outline:2px solid #ffd173; outline-offset:2px }
+#card-caption { min-height:96px; text-align:center; font:14px/1.4 Georgia,serif; border-top:1px dashed #ffecb47d; padding:10px 4px 0; width:100% }
+#card-caption small { text-transform:uppercase; letter-spacing:.14em; font:12px var(--type); color:#ffd173 }
+#card-caption strong { display:block; font-size:21px; margin:4px 0 }
+.album-list { overflow:auto; max-height:min(530px, 70dvh); scrollbar-color:#88765b transparent; overscroll-behavior:contain }
+.album-list details { padding:10px; color:var(--red); font:bold 14px/1.4 Georgia,serif }
+.album-list summary { cursor:pointer }
+.album-list p { font-weight:400; color:var(--ink) }
+.album-row {
+  display:grid; width:100%; grid-template-columns:28px 1fr auto; align-items:center; gap:8px;
+  border:0; border-top:1px dashed #93795380; background:none; color:var(--ink); text-align:left;
+  padding:12px 8px; font:16px Georgia,serif;
+}
+.album-row span:first-child { font:13px var(--type); text-align:center }
+.album-row small { display:block; margin-top:3px; font:13px/1.2 Georgia,serif }
+.album-row>small { font:bold 12px var(--type) }
+.album-row.earned span:first-child { color:var(--red); font-size:23px }
+.album-row:is(:hover,[aria-pressed="true"]) { background:#926a3424; box-shadow:inset 3px 0 var(--red) }
+@media(max-width:650px) {
+  .album-body { grid-template-columns:1fr }
+  .night-card { grid-template-columns:1fr 1fr; gap:5px }
+  .album-list { max-height:46dvh }
+  #card-caption strong { font-size:17px }
+}
+@media (max-height:610px) and (min-width:701px) {
+  main[data-mode="ready"] .brief { max-height:80dvh }
+  main[data-mode="ready"] #description { margin:9px 0; padding-top:7px; line-height:1.3 }
+  main[data-mode="ready"] #album-open { padding-block:5px; margin-top:8px }
+  main[data-mode="ready"] #record:not([hidden]) { margin-top:6px; padding:0; border:0; font-size:12px }
+  main[data-mode="ready"] #coop-status:empty { display:none }
+}

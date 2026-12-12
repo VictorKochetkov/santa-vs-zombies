@@ -96,14 +96,13 @@ test("large lots include an SUV and a panel van with distinct hit surfaces",()=>
   assert.ok(spare.point.z< -2.31 && spare.pane===undefined);
 });
 
-test("emergency liveries recur on the intended bodies and share lots with civilian cars",()=>{
-  for(const z of [-1,5]) {
-    const parked=()=>parkFixtures({x:0,z}).filter(f=>f.kind==="car");
-    const cars=parked();
-    assert.deepEqual(cars,parked());
-    assert.equal(cars.filter(c=>c.service==="ambulance" && c.model==="van").length,1);
-    assert.equal(cars.filter(c=>c.service==="police" && c.model==="sedan").length,1);
-    assert.equal(cars.filter(c=>c.service==="fire" && c.model==="van").length,1);
-    assert.ok(cars.some(c=>!c.service));
-  }
+test("emergency liveries appear on the intended bodies and share the lot with civilian cars",()=>{
+  const z = -1;
+  const parked=()=>parkFixtures({x:0,z}).filter(f=>f.kind==="car");
+  const cars=parked();
+  assert.deepEqual(cars,parked());
+  assert.equal(cars.filter(c=>c.service==="ambulance" && c.model==="van").length,1);
+  assert.equal(cars.filter(c=>c.service==="police" && c.model==="sedan").length,1);
+  assert.equal(cars.filter(c=>c.service==="fire" && c.model==="van").length,1);
+  assert.ok(cars.some(c=>!c.service));
 });
